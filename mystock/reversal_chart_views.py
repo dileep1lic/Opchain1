@@ -5,7 +5,7 @@ from django.utils import timezone
 from django.shortcuts import render
 from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
-from .models import OptionChain, LiveSRData
+from .models import OptionChain, LiveSRData, market_view
 from .trade_logic import get_master_levels
 from .views import get_instrument_key, fetch_candle_data, parse_candles
 
@@ -96,6 +96,26 @@ def reversal_chart_data_api(request):
             r = dict(row)
             r['Time'] = t_str
             sr_list.append((t_str, r))
+
+        if not sr_list:
+            # 🟢 सुरक्षित फॉलबैक: market_view टेबल से डेटा लें
+            start_ms = int(day_start.timestamp() * 1000)
+            end_ms = int(day_end.timestamp() * 1000)
+            mv_qs = market_view.objects.filter(
+                underlyingAsset__iexact=symbol,
+                ltt_index__range=(start_ms, end_ms)
+            ).order_by('ltt_index')
+            for mv in mv_qs:
+                dt_val = datetime.fromtimestamp(mv.ltt_index / 1000.0, tz=timezone.get_current_timezone())
+                t_str = dt_val.strftime('%H:%M:%S')
+                r = {
+                    'Time': t_str,
+                    'resistance_strike': float(mv.resistance_strike or 0),
+                    'resistance_status': mv.resistance_status or '',
+                    'supprt_strike': float(mv.support_strike or 0),
+                    'supprt_status': mv.support_status or '',
+                }
+                sr_list.append((t_str, r))
 
         # --------------------------------------------------
         # C. Timeline बनाएं (Forward-fill SR + Reversal Lines)

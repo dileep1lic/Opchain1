@@ -16,7 +16,7 @@ import gzip
 from .symbol import symbols as ALL_SYMBOLS
 from django.db import transaction
 import re
-from mystock.trade_logic import get_master_levels
+from mystock.trade_logic import get_master_levels, get_bot_settings, compute_buffered_exit_levels
 import time
 from django.utils.timezone import localtime
 
@@ -376,24 +376,24 @@ async def calculate_data_async_optimized(session, symbol, expiry_Date):
         
 
         # Vectorized Calculations
-        # df["Reversl_Ce"] = ((df["PE_LTP"] - df["CE_LTP"].shift(-1)) + spot_price).round(2)
-        # df["Reversl_Pe"] = ((df["PE_LTP"].shift(1) - df["CE_LTP"]) + spot_price).round(2)
+        df["Reversl_Ce"] = ((df["PE_LTP"] - df["CE_LTP"].shift(-1)) + spot_price).round(2)
+        df["Reversl_Pe"] = ((df["PE_LTP"].shift(1) - df["CE_LTP"]) + spot_price).round(2)
       
         # पहले पूरी गणना करें (बिना राउंड किए CE और PE दोनों के लिए)
-        calculation_ce = (
-                    ((df["PE_LTP"] - df["CE_LTP"].shift(-1))) / 
-                    ((df["CE_Delta"].shift(-1) - df["PE_Delta"]))
-                    ) + spot_price
+        # calculation_ce = (
+        #             ((df["PE_LTP"] - df["CE_LTP"].shift(-1))) / 
+        #             ((df["CE_Delta"].shift(-1) - df["PE_Delta"]))
+        #             ) + spot_price
 
         # अब इसे 0.05 के निकटतम गुणज (Multiple) पर राउंड करें
-        df["Reversl_Ce"] = ((calculation_ce / 0.05).round() * 0.05).round(2).replace([np.inf, -np.inf, np.nan], 0.0)
-        # PE के लिए भी यही करें
-        calculation_pe = (
-                    ((df["PE_LTP"].shift(1) - df["CE_LTP"])) / 
-                    ((df["CE_Delta"] - df["PE_Delta"].shift(1)))
-                    ) + spot_price
-        # अब इसे 0.05 के निकटतम गुणज (Multiple) पर राउंड करें
-        df["Reversl_Pe"] = ((calculation_pe / 0.05).round() * 0.05).round(2).replace([np.inf, -np.inf, np.nan], 0.0)
+        # df["Reversl_Ce"] = ((calculation_ce / 0.05).round() * 0.05).round(2).replace([np.inf, -np.inf, np.nan], 0.0)
+        # # PE के लिए भी यही करें
+        # calculation_pe = (
+        #             ((df["PE_LTP"].shift(1) - df["CE_LTP"])) / 
+        #             ((df["CE_Delta"] - df["PE_Delta"].shift(1)))
+        #             ) + spot_price
+        # # अब इसे 0.05 के निकटतम गुणज (Multiple) पर राउंड करें
+        # df["Reversl_Pe"] = ((calculation_pe / 0.05).round() * 0.05).round(2).replace([np.inf, -np.inf, np.nan], 0.0)
 
 
         ce_oi = df["CE_OI"].replace(0, np.nan)
@@ -1289,19 +1289,6 @@ def save_live_sr_async(df, symbol: str) -> bool:
 
 
 
-from django.core.cache import cache
-def get_bot_settings():
-    # पहले cache में चेक करें
-    settings = cache.get('bot_settings_cache')
-    
-    if not settings:
-        # अगर cache में नहीं है, तो DB से निकालें
-        settings, _ = BotSettings.objects.get_or_create(id=1)
-        # 300 सेकंड (5 मिनट) के लिए cache में सेव कर दें
-        cache.set('bot_settings_cache', settings, 300)
-        
-    return settings
-
 def run_live_paper_trading(df, symbol="NIFTY", master_levels=None):
 
     # ==========================================
@@ -1312,14 +1299,31 @@ def run_live_paper_trading(df, symbol="NIFTY", master_levels=None):
     if not settings.trading_enabled:
         return "Trading Disabled via Admin"
 
-    TARGET_PTS = settings.default_target
-    SL_PTS     = settings.default_sl
-    BUFFER     = settings.reversal_buffer
+    TARGET_PTS    = float(settings.default_target)
+    SL_PTS        = float(settings.default_sl)
+    ENTRY_BUFFER  = float(settings.reversal_buffer)
+    TARGET_BUFFER = float(settings.target_buffer)
+    SL_BUFFER     = float(settings.sl_buffer)
     #==========================================
 
-    today        = timezone.now().date()
-    spot         = float(df["Spot_Price"].iloc[0])
-    current_time = df["Time"].iloc[0]
+    today = timezone.now().date()
+
+    # 🟢 Cache (Upstox WebSocket / Redis) से लाइव Spot Price प्राप्त करें
+    cached_spot = None
+    try:
+        from django.core.cache import caches
+        cached_spot = caches['default'].get(f'live_nifty_spot_{symbol.upper()}')
+        if cached_spot is None:
+            cached_spot = caches['db_cache'].get(f'live_nifty_spot_{symbol.upper()}')
+    except Exception as e:
+        logger.debug(f"Cache spot fetch error in run_live_paper_trading: {e}")
+
+    if cached_spot is not None and float(cached_spot) > 0:
+        spot = float(cached_spot)
+    else:
+        spot = float(df["Spot_Price"].iloc[0])
+
+    current_time = timezone.now() if (cached_spot is not None and float(cached_spot) > 0) else df["Time"].iloc[0]
     
     # 🟢 DataFrame से लॉट साइज़ निकालें
     lot_size     = int(df["Lot_size"].iloc[0]) if "Lot_size" in df.columns else 1
@@ -1388,29 +1392,23 @@ def run_live_paper_trading(df, symbol="NIFTY", master_levels=None):
             print(f"[Debug] Market Close Time Reached | Force Closing Trade")
             force_exit = True
      
-        elif ttype == 'PUT':
-            if entry_strike:
-                target = get_rev_val_direct(symbol, today, entry_strike - step, 'CE') or r_target_level or (entry - TARGET_PTS)
-                sl     = get_rev_val_direct(symbol, today, entry_strike + step, 'CE') or r_sl_level     or (entry + SL_PTS)
+        elif ttype in ('PUT', 'CALL'):
+            if ttype == 'PUT':
+                raw_target = (get_rev_val_direct(symbol, today, entry_strike - step, 'CE') if entry_strike else None) or r_target_level
+                raw_sl     = (get_rev_val_direct(symbol, today, entry_strike + step, 'CE') if entry_strike else None) or r_sl_level
             else:
-                target = r_target_level or (entry - TARGET_PTS)
-                sl     = r_sl_level     or (entry + SL_PTS)
+                raw_target = (get_rev_val_direct(symbol, today, entry_strike + step, 'PE') if entry_strike else None) or s_target_level
+                raw_sl     = (get_rev_val_direct(symbol, today, entry_strike - step, 'PE') if entry_strike else None) or s_sl_level
 
-            if sl <= entry: sl = entry + SL_PTS
-            if spot <= (target + BUFFER): hit_target = True
-            elif spot >= (sl + BUFFER):   hit_sl     = True
-            
-        elif ttype == 'CALL':
-            if entry_strike:
-                target = get_rev_val_direct(symbol, today, entry_strike + step, 'PE') or s_target_level or (entry + TARGET_PTS)
-                sl     = get_rev_val_direct(symbol, today, entry_strike - step, 'PE') or s_sl_level     or (entry - SL_PTS)
+            target, sl = compute_buffered_exit_levels(
+                ttype, entry, raw_target, raw_sl, TARGET_PTS, SL_PTS, TARGET_BUFFER, SL_BUFFER
+            )
+            if ttype == 'PUT':
+                if spot <= target: hit_target = True
+                elif spot >= sl:   hit_sl     = True
             else:
-                target = s_target_level or (entry + TARGET_PTS)
-                sl     = s_sl_level     or (entry - SL_PTS)
-
-            if sl >= entry: sl = entry - SL_PTS
-            if spot >= (target - BUFFER): hit_target = True
-            elif spot <= (sl - BUFFER):   hit_sl     = True
+                if spot >= target: hit_target = True
+                elif spot <= sl:   hit_sl     = True
             
         if hit_target or hit_sl or force_exit:
             open_trade.exit_spot = spot
@@ -1491,7 +1489,7 @@ def run_live_paper_trading(df, symbol="NIFTY", master_levels=None):
     # ==========================================
     # ── 6. AUTOMATIC ENTRY LOGIC (BUG FIXED) ──
     # ==========================================
-    if r_level and spot >= (r_level - BUFFER):
+    if r_level and spot >= (r_level - ENTRY_BUFFER):
         entry_premium = get_current_ltp(eff_res, 'PUT')
         
         if entry_premium is None:
@@ -1505,12 +1503,13 @@ def run_live_paper_trading(df, symbol="NIFTY", master_levels=None):
             trigger_price=r_level,
             entry_strike=eff_res,
             entry_ltp=entry_premium,
-            lot_size=lot_size
+            lot_size=lot_size,
+            scenario_no=master_levels.get("scenario_no") if master_levels else None,
         )
         print(f"[{current_time}] 🔴 PUT ENTRY @ Spot {spot} | Strike {eff_res} | LTP {entry_premium} | Lot: {lot_size}")
         return "Put Trade Opened"
 
-    elif s_level and spot <= (s_level + BUFFER):
+    elif s_level and spot <= (s_level + ENTRY_BUFFER):
         entry_premium = get_current_ltp(eff_sup, 'CALL')
         
         if entry_premium is None:
@@ -1523,7 +1522,8 @@ def run_live_paper_trading(df, symbol="NIFTY", master_levels=None):
             trigger_price=s_level,
             entry_strike=eff_sup,
             entry_ltp=entry_premium,
-            lot_size=lot_size
+            lot_size=lot_size,
+            scenario_no=master_levels.get("scenario_no") if master_levels else None,
         )
         print(f"[{current_time}] 🟢 CALL ENTRY @ Spot {spot} | Strike {eff_sup} | LTP {entry_premium} | Lot: {lot_size}")
         return "Call Trade Opened"

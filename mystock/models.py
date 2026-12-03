@@ -260,6 +260,7 @@ class PaperTrade(models.Model):
     exit_ltp = models.FloatField(null=True, blank=True)
     lot_size = models.IntegerField(null=True, blank=True)
     pnl_rupees = models.FloatField(null=True, blank=True)
+    scenario_no = models.IntegerField(null=True, blank=True, verbose_name="Case No.")  # ट्रेड के समय का active Case Number
 
     class Meta:
         indexes = [
@@ -279,6 +280,8 @@ class BotSettings(models.Model):
     default_target = models.FloatField(default=50.0)
     default_sl = models.FloatField(default=50.0)
     reversal_buffer = models.FloatField(default=5.0)
+    target_buffer = models.FloatField(default=5.0)
+    sl_buffer = models.FloatField(default=5.0)
     user_name = models.CharField(max_length=50, default="सर")
 
     class Meta:
@@ -488,3 +491,76 @@ class LoginLog(models.Model):
 
     def __str__(self):
         return f"{self.username_entered} | {self.status} | {self.timestamp.strftime('%d-%b %H:%M')}"
+
+
+# ── Market View Model ─────────────────────────────────────────────────────────
+class market_view(models.Model):
+    """
+    process_market_view() फंक्शन का पूरा payload यहाँ save होता है।
+    ltt_index: epoch milliseconds (INDEX का timestamp)
+    """
+    underlyingAsset   = models.CharField(max_length=50, db_index=True, verbose_name="Symbol")
+    underlying_key    = models.CharField(max_length=100, null=True, blank=True)
+    expiryDate        = models.DateField(db_index=True, verbose_name="Expiry Date")
+    spotPrice         = models.FloatField(null=True, blank=True, verbose_name="Spot Price")
+    ltt_index         = models.BigIntegerField(db_index=True, verbose_name="LTT (epoch ms)")
+
+    # ── Resistance OI / Volume Raw Peaks ──────────────────────────────────────
+    resistance_oi_strike          = models.FloatField(default=0.0)
+    resistance_vol_strike         = models.FloatField(default=0.0)
+    resistance_oi_status          = models.CharField(max_length=20, null=True, blank=True)
+    resistance_vol_status         = models.CharField(max_length=20, null=True, blank=True)
+    resistance_oi_status_strike   = models.FloatField(null=True, blank=True)
+    resistance_vol_status_strike  = models.FloatField(null=True, blank=True)
+
+    # ── Resistance Combined ───────────────────────────────────────────────────
+    resistance_strike         = models.FloatField(default=0.0)
+    resistance_status         = models.CharField(max_length=20, null=True, blank=True)
+    resistance_status_strike  = models.FloatField(null=True, blank=True)
+
+    # ── Support OI / Volume Raw Peaks ─────────────────────────────────────────
+    support_oi_strike          = models.FloatField(default=0.0)
+    support_vol_strike         = models.FloatField(default=0.0)
+    support_oi_status          = models.CharField(max_length=20, null=True, blank=True)
+    support_vol_status         = models.CharField(max_length=20, null=True, blank=True)
+    support_oi_status_strike   = models.FloatField(null=True, blank=True)
+    support_vol_status_strike  = models.FloatField(null=True, blank=True)
+
+    # ── Support Combined ──────────────────────────────────────────────────────
+    support_strike         = models.FloatField(default=0.0)
+    support_status         = models.CharField(max_length=20, null=True, blank=True)
+    support_status_strike  = models.FloatField(null=True, blank=True)
+
+    # ── Shifting & View ───────────────────────────────────────────────────────
+    resistance_shifting_status = models.CharField(max_length=200, null=True, blank=True)
+    support_shifting_status    = models.CharField(max_length=200, null=True, blank=True)
+    resistance_view            = models.CharField(max_length=20, null=True, blank=True)
+    support_view               = models.CharField(max_length=20, null=True, blank=True)
+    final_view                 = models.CharField(max_length=20, null=True, blank=True)
+    scenario_no                = models.IntegerField(default=0)
+
+    # ── Range Boundaries (Strike) ─────────────────────────────────────────────
+    safe_top_strike     = models.FloatField(default=0.0)
+    risky_top_strike    = models.FloatField(default=0.0)
+    safe_bottom_strike  = models.FloatField(default=0.0)
+    risky_bottom_strike = models.FloatField(default=0.0)
+
+    # ── Range Boundaries (Price / Reversal) ───────────────────────────────────
+    safe_top_price      = models.FloatField(null=True, blank=True)
+    risky_top_price     = models.FloatField(null=True, blank=True)
+    safe_bottom_price   = models.FloatField(null=True, blank=True)
+    risky_bottom_price  = models.FloatField(null=True, blank=True)
+
+    class Meta:
+        db_table = "market_view"
+        ordering = ['-ltt_index']
+        indexes = [
+            models.Index(fields=['underlyingAsset', 'expiryDate', '-ltt_index'],
+                         name='idx_mv_symbol_expiry_ltt'),
+            models.Index(fields=['underlyingAsset', 'ltt_index'],
+                         name='idx_mv_symbol_ltt'),
+        ]
+
+    def __str__(self):
+        return (f"{self.underlyingAsset} | {self.expiryDate} | "
+                f"R={self.resistance_strike} S={self.support_strike} | {self.final_view}")

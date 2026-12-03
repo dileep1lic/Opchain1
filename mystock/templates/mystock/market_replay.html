@@ -1,468 +1,2008 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Market Replay Simulator</title>
+    <link rel="icon" type="image/x-icon" href="{% static 'favicon.ico' %}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         :root {
-            --bg-dark: #0f1115; --header-bg: #181b21; --card-bg: #1e1e1e;
-            --accent-blue: #2962ff; --accent-yellow: #ffc107;
-            --accent-green: #00c853; --accent-red: #ff1744;
-            --text-primary: #ffffff; --text-secondary: #909399;
-            --border-color: #333;
-        }
-        body { font-family: 'Inter', sans-serif; background: var(--bg-dark); color: var(--text-primary); margin: 0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-        
-        /* 1. TOP BAR */
-        .top-bar { display: flex; align-items: center; justify-content: space-between; background: var(--header-bg); padding: 10px 20px; border-bottom: 1px solid var(--border-color); }
-        .logo { font-weight: 900; font-size: 18px; color: var(--text-primary); display: flex; gap: 5px; }
-        .logo span { color: var(--accent-yellow); }
-        
-        .controls { display: flex; gap: 15px; align-items: center; }
-        select, input[type="date"], button { background: var(--card-bg); color: var(--text-primary); border: 1px solid var(--border-color); padding: 6px 12px; border-radius: 4px; font-size: 13px; outline: none; }
-        button { cursor: pointer; font-weight: bold; transition: 0.2s; }
-        .btn-load { background: var(--accent-blue); border-color: var(--accent-blue); }
-        .btn-load:hover { filter: brightness(1.2); }
-        
-        .stats { display: flex; gap: 20px; font-family: monospace; font-size: 14px; }
-        .stat-val { font-weight: bold; }
-        .text-green { color: var(--accent-green); }
-        .text-red { color: var(--accent-red); }
+            --bg-dark: #0b0e14;
+            --surface: #131722;
+            --surface-2: #1a1f2e;
+            --surface-3: #212738;
+            --border: #262c3d;
+            --border-light: #323a4f;
 
-        /* 2. PLAYER BAR */
-        .player-bar { display: flex; align-items: center; gap: 15px; padding: 10px 20px; background: #13151a; border-bottom: 1px solid var(--border-color); }
-        .play-btn { background: var(--accent-green); color: black; border: none; border-radius: 50%; width: 35px; height: 35px; font-size: 16px; display: flex; align-items: center; justify-content: center; }
-        .stop-btn { background: var(--accent-red); color: white; border: none; border-radius: 4px; width: 35px; height: 35px; }
-        .step-btn { background: transparent; color: var(--text-secondary); border: 1px solid var(--border-color); }
-        
-        .timeline-container { flex-grow: 1; display: flex; align-items: center; gap: 10px; position: relative; }
-        
-        /* नया टूलटिप डिज़ाइन */
+            --accent-blue: #2962ff;
+            --accent-cyan: #38bdf8;
+            --accent-yellow: #fbbf24;
+            --accent-green: #00c853;
+            --up-green: #00e676;
+            --accent-red: #ff1744;
+            --down-red: #ff5252;
+
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+
+            --itm-bg: #1c2231;
+            --otm-bg: #10141e;
+            --strike-bg: #111944;
+
+            --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            --font-mono: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        html, body {
+            height: 100%;
+            width: 100%;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            font-family: var(--font-sans);
+            font-feature-settings: 'tnum';
+            font-variant-numeric: tabular-nums;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            overflow: hidden;
+        }
+
+        body {
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* ── 1. COMPACT SINGLE-ROW TOP BAR ───────────────────────────── */
+        .top-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 4px 10px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+            flex-wrap: nowrap;
+            min-height: 36px;
+            z-index: 50;
+            overflow-x: auto;
+            scrollbar-width: none;
+        }
+        .top-bar::-webkit-scrollbar { display: none; }
+
+        .brand-group {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            flex-shrink: 0;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-weight: 800;
+            font-size: 13px;
+            letter-spacing: -0.2px;
+            color: var(--text-primary);
+            white-space: nowrap;
+        }
+
+        .logo-icon {
+            width: 22px;
+            height: 22px;
+            border-radius: 5px;
+            background: linear-gradient(135deg, #2962ff, #00c853);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .nav-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 8px;
+            border-radius: 5px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            color: var(--text-secondary);
+            text-decoration: none;
+            font-size: 11px;
+            font-weight: 600;
+            transition: all 0.15s ease;
+            white-space: nowrap;
+        }
+        .nav-pill:hover {
+            color: var(--text-primary);
+            border-color: var(--border-light);
+            background: var(--surface-3);
+        }
+
+        /* Symbol Segmented Pills */
+        .session-controls {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
+        .seg-group {
+            display: inline-flex;
+            background: var(--bg-dark);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 2px;
+            gap: 1px;
+        }
+
+        .sym-pill {
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            font-family: var(--font-sans);
+            font-size: 10.5px;
+            font-weight: 700;
+            padding: 3px 7px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            white-space: nowrap;
+        }
+        .sym-pill:hover {
+            color: var(--text-primary);
+            background: rgba(255, 255, 255, 0.05);
+        }
+        .sym-pill.active {
+            background: var(--accent-blue);
+            color: #fff;
+        }
+
+        .input-group {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            background: var(--bg-dark);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 2px 7px;
+            height: 26px;
+        }
+
+        .input-label {
+            font-size: 9.5px;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            font-weight: 700;
+            letter-spacing: 0.3px;
+        }
+
+        select.clean-select {
+            background: transparent;
+            color: var(--text-primary);
+            border: none;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            font-weight: 600;
+            outline: none;
+            cursor: pointer;
+            color-scheme: dark;
+        }
+
+        select.clean-select option {
+            background: var(--surface-2);
+            color: var(--text-primary);
+        }
+
+        .btn-primary {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            height: 26px;
+            padding: 0 10px;
+            border-radius: 6px;
+            border: none;
+            background: linear-gradient(135deg, #2962ff, #1d4ed8);
+            color: #fff;
+            font-family: var(--font-sans);
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            white-space: nowrap;
+        }
+        .btn-primary:hover { filter: brightness(1.12); }
+        .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+
+        /* Inline Compact Telemetry */
+        .telemetry-group {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
+        .tele-card {
+            display: flex;
+            align-items: baseline;
+            gap: 5px;
+            padding: 2px 8px;
+            height: 26px;
+            background: var(--bg-dark);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            white-space: nowrap;
+        }
+        .tele-label {
+            font-size: 9px;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            color: var(--text-muted);
+            font-weight: 700;
+        }
+        .tele-value {
+            font-family: var(--font-mono);
+            font-size: 11.5px;
+            font-weight: 700;
+            color: var(--text-primary);
+            display: flex;
+            align-items: baseline;
+            gap: 4px;
+        }
+        .tele-sub {
+            font-size: 10px;
+            font-weight: 600;
+        }
+        .text-green { color: var(--up-green) !important; }
+        .text-red { color: var(--down-red) !important; }
+        .text-yellow { color: var(--accent-yellow) !important; }
+        .text-cyan { color: var(--accent-cyan) !important; }
+
+        /* ── 2. COMPACT PLAYBACK CONTROL DECK ────────────────────────── */
+        .player-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 3px 10px;
+            min-height: 32px;
+            background: #0f131d;
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+            flex-wrap: nowrap;
+        }
+
+        .transport-group {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex-shrink: 0;
+        }
+
+        .ctrl-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 3px;
+            height: 24px;
+            padding: 0 7px;
+            border-radius: 5px;
+            border: 1px solid var(--border);
+            background: var(--surface-2);
+            color: var(--text-secondary);
+            font-family: var(--font-sans);
+            font-size: 10.5px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .ctrl-btn:hover:not(:disabled) {
+            color: var(--text-primary);
+            border-color: var(--border-light);
+            background: var(--surface-3);
+        }
+        .ctrl-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        .play-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            height: 24px;
+            min-width: 72px;
+            padding: 0 10px;
+            border-radius: 5px;
+            border: none;
+            background: var(--accent-green);
+            color: #051b0e;
+            font-family: var(--font-sans);
+            font-size: 11px;
+            font-weight: 800;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .play-btn:hover:not(:disabled) { filter: brightness(1.08); }
+        .play-btn.playing {
+            background: var(--accent-yellow);
+            color: #1a1300;
+        }
+        .play-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        .speed-pill {
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            font-family: var(--font-mono);
+            font-size: 10.5px;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .speed-pill:hover { color: var(--text-primary); }
+        .speed-pill.active {
+            background: rgba(56, 189, 248, 0.18);
+            color: var(--accent-cyan);
+        }
+
+        /* Timeline Scrubber */
+        .timeline-container {
+            flex: 1;
+            min-width: 220px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            position: relative;
+        }
+
+        .time-bound {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            color: var(--text-muted);
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .slider-wrap {
+            position: relative;
+            flex: 1;
+            display: flex;
+            align-items: center;
+        }
+
         #slider-tooltip {
             position: absolute;
-            top: -22px; /* स्लाइडर के ठीक ऊपर */
-            background: var(--accent-blue);
-            color: white;
-            padding: 3px 6px;
-            border-radius: 4px;
+            top: -30px;
+            background: #1e293b;
+            color: #fff;
+            border: 1px solid var(--accent-blue);
+            padding: 3px 8px;
+            border-radius: 5px;
+            font-family: var(--font-mono);
             font-size: 11px;
-            font-weight: bold;
-            pointer-events: none; /* माउस को डिस्टर्ब न करे */
+            font-weight: 700;
+            pointer-events: none;
             display: none;
             transform: translateX(-50%);
             white-space: nowrap;
             z-index: 100;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
         }
-        input[type="range"] { width: 100%; cursor: pointer; accent-color: var(--accent-blue); }
-        
-        /* 3. MAIN LAYOUT */
-        .main-content { display: flex; flex-grow: 1; overflow: hidden; }
-        
-        /* LEFT: Option Chain */
-        .left-panel { width: 55%; border-right: 1px solid var(--border-color); display: flex; flex-direction: column; }
-        .sr-header { display: flex; justify-content: space-between; padding: 10px; background: var(--header-bg); border-bottom: 1px solid var(--border-color); font-size: 12px; font-weight: bold; }
-        .oc-container { flex-grow: 1; overflow-y: auto; padding: 10px; }
-        table { width: 100%; border-collapse: collapse; font-size: 11px; text-align: center; }
-        th, td { border: 1px solid #333; padding: 4px; }
-        th { background: #000066; position: sticky; top: 0; }
-        .spot-row td { border-top: 2px solid var(--accent-red); }
 
-        
-        /* RIGHT: Chart */
-        .right-panel { width: 45%; display: flex; flex-direction: column; }
-        .chart-container { flex-grow: 1; position: relative; }
-        #chart { width: 100%; height: 100%; }
-        #loading-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); display: none; align-items: center; justify-content: center; z-index: 1000; flex-direction: column; gap: 15px;}
-        .hourglass { font-size: 40px; animation: spin 2s linear infinite; }
-        @keyframes spin { 100% { transform: rotate(360deg); } }
+        input[type="range"].pro-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 6px;
+            border-radius: 999px;
+            background: linear-gradient(to right, var(--accent-blue) 0%, var(--accent-blue) var(--progress, 0%), var(--surface-3) var(--progress, 0%), var(--surface-3) 100%);
+            outline: none;
+            cursor: pointer;
+        }
+        input[type="range"].pro-slider:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        input[type="range"].pro-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #fff;
+            border: 2px solid var(--accent-blue);
+            box-shadow: 0 0 8px rgba(41, 98, 255, 0.6);
+            cursor: pointer;
+            transition: transform 0.1s ease;
+        }
+        input[type="range"].pro-slider::-webkit-slider-thumb:hover {
+            transform: scale(1.18);
+        }
+        input[type="range"].pro-slider::-moz-range-thumb {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #fff;
+            border: 2px solid var(--accent-blue);
+            cursor: pointer;
+        }
 
-        /* Color Coding Styles */
-        .bg-green { background-color: #1b5e20 !important; color: #fff !important; }
-        .bg-red   { background-color: #b71c1c !important; color: #fff !important; }
-        .bg-yellow { background-color: #fbc02d !important; color: #000 !important; }
-        .pct-text { font-size: 10px; font-weight: normal; opacity: 0.7; display: block; margin-top: 2px;}
+        .tick-badge {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--text-secondary);
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            padding: 4px 9px;
+            border-radius: 6px;
+            white-space: nowrap;
+        }
+
+        .status-pill {
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            padding: 4px 8px;
+            border-radius: 999px;
+            background: var(--surface-2);
+            color: var(--text-muted);
+            border: 1px solid var(--border);
+            white-space: nowrap;
+        }
+        .status-pill.ready { color: var(--accent-cyan); border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.1); }
+        .status-pill.playing { color: var(--up-green); border-color: rgba(0, 230, 118, 0.4); background: rgba(0, 200, 83, 0.12); }
+        .status-pill.paused { color: var(--accent-yellow); border-color: rgba(251, 191, 36, 0.4); background: rgba(251, 191, 36, 0.1); }
+        .status-pill.ended { color: #c084fc; border-color: rgba(192, 132, 252, 0.4); background: rgba(192, 132, 252, 0.1); }
+
+        /* ── 3. MAIN SPLIT WORKSPACE ─────────────────────────────────── */
+        .main-content {
+            display: flex;
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+            width: 100%;
+        }
+
+        /* LEFT: OPTION CHAIN PANEL */
+        .left-panel {
+            width: 55%;
+            min-width: 340px;
+            display: flex;
+            flex-direction: column;
+            background: var(--bg-dark);
+            min-height: 0;
+        }
+
+        .sr-strip {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            padding: 3px 10px;
+            min-height: 28px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+            flex-wrap: nowrap;
+        }
+
+        .sr-cards {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: nowrap;
+        }
+
+        .sr-box {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 2px 8px;
+            border-radius: 5px;
+            font-size: 11px;
+            font-weight: 700;
+        }
+        .sr-box.res {
+            background: rgba(0, 200, 83, 0.08);
+            border: 1px solid rgba(0, 200, 83, 0.32);
+        }
+        .sr-box.sup {
+            background: rgba(255, 23, 68, 0.08);
+            border: 1px solid rgba(255, 23, 68, 0.32);
+        }
+        .sr-tag {
+            font-size: 9px;
+            font-weight: 800;
+            letter-spacing: 0.3px;
+            text-transform: uppercase;
+            opacity: 0.85;
+        }
+        .sr-strike {
+            font-family: var(--font-mono);
+            font-size: 11.5px;
+            font-weight: 800;
+        }
+        .sr-status-badge {
+            font-size: 9.5px;
+            font-weight: 700;
+            padding: 1px 5px;
+            border-radius: 3px;
+            background: rgba(255, 255, 255, 0.07);
+            color: var(--text-primary);
+        }
+
+        .oc-tools {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .mini-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 7px;
+            height: 22px;
+            border-radius: 4px;
+            border: 1px solid var(--border);
+            background: var(--surface-2);
+            color: var(--text-secondary);
+            font-size: 10px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .mini-btn:hover {
+            color: var(--text-primary);
+            border-color: var(--border-light);
+        }
+        .mini-btn.active {
+            border-color: rgba(56, 189, 248, 0.5);
+            color: var(--accent-cyan);
+            background: rgba(56, 189, 248, 0.12);
+        }
+
+        /* Option Chain Scroll Area */
+        .oc-container {
+            flex: 1;
+            overflow: auto;
+            min-height: 0;
+            position: relative;
+            scrollbar-width: thin;
+            scrollbar-color: #2e364a var(--bg-dark);
+        }
+        .oc-container::-webkit-scrollbar { width: 6px; height: 6px; }
+        .oc-container::-webkit-scrollbar-track { background: var(--bg-dark); }
+        .oc-container::-webkit-scrollbar-thumb { background: #2e364a; border-radius: 4px; }
+        .oc-container::-webkit-scrollbar-thumb:hover { background: var(--accent-blue); }
+
+        table.oc-table {
+            width: 100%;
+            min-width: 640px;
+            border-collapse: collapse;
+            table-layout: fixed;
+            font-size: 10.5px;
+            text-align: center;
+        }
+        table.oc-table th, table.oc-table td {
+            border: 1px solid #23293a;
+            padding: 2px 2px;
+            vertical-align: middle;
+        }
+
+        table.oc-table thead tr:first-child th {
+            position: sticky;
+            top: 0;
+            z-index: 15;
+            height: 20px;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.4px;
+        }
+        table.oc-table thead tr:nth-child(2) th {
+            position: sticky;
+            top: 20px;
+            z-index: 14;
+            height: 19px;
+            background: #161b2c;
+            color: var(--text-secondary);
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 0.3px;
+        }
+
+        table.oc-table tfoot td {
+            position: sticky;
+            bottom: 0;
+            z-index: 14;
+            background: #141926;
+            border-top: 2px solid var(--border-light);
+            font-family: var(--font-mono);
+            font-size: 10px;
+            font-weight: 700;
+            padding: 3px 2px;
+            color: var(--text-primary);
+        }
+
+        .th-ce { background: #063b22 !important; color: #6ee7b7 !important; }
+        .th-strike { background: #0d1440 !important; color: #c7d2fe !important; }
+        .th-pe { background: #4c0d14 !important; color: #fda4af !important; }
+
+        .itm-bg { background-color: var(--itm-bg); }
+        .otm-bg { background-color: var(--otm-bg); }
+
+        table.oc-table tbody tr:hover td:not(.strike-cell):not(.bg-green):not(.bg-red):not(.bg-yellow) {
+            background-color: rgba(255, 255, 255, 0.04);
+        }
+
+        .strike-cell {
+            background: var(--strike-bg);
+            color: #fff;
+            font-family: var(--font-mono);
+            font-size: 12px;
+            font-weight: 800;
+            position: relative;
+        }
+        .strike-cell.atm-strike {
+            box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.7);
+            color: var(--accent-yellow);
+        }
+
+        .sr-cell-tag {
+            display: inline-block;
+            font-size: 8px;
+            font-weight: 800;
+            padding: 0 3px;
+            border-radius: 3px;
+            margin-left: 3px;
+            vertical-align: middle;
+        }
+        .sr-cell-tag.tag-r { background: rgba(0, 200, 83, 0.22); color: var(--up-green); border: 1px solid rgba(0, 200, 83, 0.5); }
+        .sr-cell-tag.tag-s { background: rgba(255, 23, 68, 0.22); color: var(--down-red); border: 1px solid rgba(255, 23, 68, 0.5); }
+
+        /* Ranking Colors (same semantics as live dashboard) */
+        .bg-green { background-color: #1b5e20 !important; color: #ffffff !important; }
+        .bg-red   { background-color: #9b1515 !important; color: #ffffff !important; }
+        .bg-yellow { background-color: #eab308 !important; color: #0b0e14 !important; }
+        .bg-yellow .pct-text { color: #1e293b !important; opacity: 0.9; font-weight: 600; }
+
+        .main-val {
+            font-family: var(--font-mono);
+            font-weight: 600;
+            font-size: 10.5px;
+            line-height: 1.08;
+        }
+        .pct-text {
+            font-family: var(--font-mono);
+            font-size: 8.5px;
+            font-weight: 500;
+            opacity: 0.8;
+            display: block;
+            line-height: 1.05;
+            margin-top: 1px;
+        }
+        .pos-val { color: var(--up-green) !important; font-weight: 700; }
+        .neg-val { color: var(--down-red) !important; font-weight: 700; }
+
+        .rev-cell {
+            font-family: var(--font-mono);
+            font-size: 10.5px;
+            font-weight: 600;
+            color: #e2e8f0;
+        }
+        .rev-break {
+            display: inline-block;
+            font-family: var(--font-sans);
+            font-size: 9.5px;
+            font-weight: 700;
+            padding: 1px 5px;
+            border-radius: 4px;
+            letter-spacing: 0.2px;
+        }
+        .rev-break.bo {
+            background: rgba(56, 189, 248, 0.12);
+            color: var(--accent-cyan);
+            border: 1px solid rgba(56, 189, 248, 0.25);
+        }
+        .rev-break.bd {
+            background: rgba(251, 146, 60, 0.12);
+            color: #fb923c;
+            border: 1px solid rgba(251, 146, 60, 0.25);
+        }
+
+        /* Spot Divider Row */
+        .spot-line-row td {
+            border-top: 2px solid #ff1744 !important;
+            padding-top: 9px !important;
+        }
+        tr:has(+ .spot-line-row) td {
+            padding-bottom: 9px !important;
+        }
+        .spot-label {
+            position: absolute;
+            top: -10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--accent-yellow);
+            color: #000;
+            padding: 1px 7px;
+            font-family: var(--font-mono);
+            font-size: 9.5px;
+            font-weight: 900;
+            border-radius: 999px;
+            z-index: 8;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+            white-space: nowrap;
+            pointer-events: none;
+        }
+
+        /* DRAG RESIZER */
+        #drag-resizer {
+            width: 6px;
+            background: var(--border);
+            cursor: col-resize;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            transition: background 0.15s ease;
+            position: relative;
+            z-index: 20;
+        }
+        #drag-resizer:hover, #drag-resizer.active {
+            background: var(--accent-blue);
+        }
+        #drag-resizer::after {
+            content: "⋮";
+            color: var(--text-muted);
+            font-size: 14px;
+            line-height: 1;
+        }
+        #drag-resizer:hover::after, #drag-resizer.active::after {
+            color: #fff;
+        }
+
+        /* RIGHT: CHART PANEL */
+        .right-panel {
+            flex: 1;
+            min-width: 300px;
+            display: flex;
+            flex-direction: column;
+            background: var(--bg-dark);
+            min-height: 0;
+        }
+
+        .chart-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            padding: 3px 10px;
+            min-height: 28px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+            flex-wrap: nowrap;
+        }
+
+        .tf-pills {
+            display: inline-flex;
+            background: var(--bg-dark);
+            border: 1px solid var(--border);
+            border-radius: 5px;
+            overflow: hidden;
+        }
+        .tf-pill {
+            background: transparent;
+            border: none;
+            border-right: 1px solid var(--border);
+            color: var(--text-secondary);
+            font-family: var(--font-mono);
+            font-size: 10.5px;
+            font-weight: 700;
+            padding: 2px 7px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .tf-pill:last-child { border-right: none; }
+        .tf-pill:hover { color: var(--text-primary); background: rgba(255,255,255,0.04); }
+        .tf-pill.active {
+            background: rgba(41, 98, 255, 0.22);
+            color: #60a5fa;
+        }
+
+        .chart-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .chart-container {
+            flex: 1;
+            position: relative;
+            min-height: 0;
+            background: var(--bg-dark);
+        }
+        #chart {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Floating OHLC Legend */
+        #ohlc-legend {
+            position: absolute;
+            top: 10px;
+            left: 12px;
+            z-index: 20;
+            background: rgba(19, 23, 34, 0.78);
+            backdrop-filter: blur(6px);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 4px 10px;
+            font-family: var(--font-mono);
+            font-size: 11.5px;
+            display: none;
+            align-items: center;
+            gap: 10px;
+            pointer-events: none;
+            flex-wrap: wrap;
+        }
+        .ohlc-item span.k { color: var(--text-muted); margin-right: 3px; font-size: 10px; }
+        .ohlc-item span.v { font-weight: 700; }
+
+        #candle-missing-banner {
+            position: absolute;
+            bottom: 14px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 20;
+            background: rgba(26, 31, 46, 0.92);
+            border: 1px solid rgba(251, 191, 36, 0.35);
+            color: var(--accent-yellow);
+            padding: 6px 14px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 600;
+            display: none;
+            white-space: nowrap;
+            pointer-events: none;
+        }
+
+        /* Reversal Lines Summary Bar */
+        .lines-legend-bar {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 10px;
+            background: #0f131d;
+            border-top: 1px solid var(--border);
+            overflow-x: auto;
+            white-space: nowrap;
+            flex-shrink: 0;
+            scrollbar-width: none;
+            min-height: 24px;
+        }
+        .lines-legend-bar::-webkit-scrollbar { display: none; }
+        .line-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-family: var(--font-mono);
+            font-size: 10.5px;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 5px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+        }
+        .line-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        /* Empty State */
+        .empty-state {
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 28px;
+            text-align: center;
+            color: var(--text-secondary);
+        }
+        .empty-card {
+            max-width: 420px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 24px 28px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+        }
+        .empty-icon {
+            width: 46px;
+            height: 46px;
+            border-radius: 12px;
+            margin: 0 auto 14px;
+            background: rgba(41, 98, 255, 0.14);
+            border: 1px solid rgba(41, 98, 255, 0.35);
+            color: #60a5fa;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .empty-card h3 {
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 6px;
+        }
+        .empty-card p {
+            font-size: 12px;
+            line-height: 1.55;
+            color: var(--text-secondary);
+            margin-bottom: 14px;
+        }
+        .shortcut-row {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+        .empty-dates-box {
+            margin: 12px 0 14px;
+            padding: 10px;
+            border-radius: 8px;
+            background: var(--bg-dark);
+            border: 1px solid var(--border);
+        }
+        .empty-dates-title {
+            font-size: 10.5px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            color: var(--text-muted);
+            margin-bottom: 8px;
+        }
+        .date-chips-wrap {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 6px;
+        }
+        .date-chip {
+            background: var(--surface-2);
+            border: 1px solid var(--border-light);
+            color: var(--text-primary);
+            font-family: var(--font-mono);
+            font-size: 11px;
+            font-weight: 600;
+            padding: 4px 9px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .date-chip:hover {
+            border-color: var(--accent-blue);
+            background: rgba(41, 98, 255, 0.18);
+        }
+        .date-chip.active {
+            background: var(--accent-blue);
+            border-color: var(--accent-blue);
+            color: #fff;
+        }
+        kbd {
+            background: var(--surface-3);
+            border: 1px solid var(--border-light);
+            border-radius: 4px;
+            padding: 1px 6px;
+            font-family: var(--font-mono);
+            font-size: 10px;
+            color: var(--text-primary);
+        }
+
+        /* Loading Overlay */
+        #loading-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(11, 14, 20, 0.82);
+            backdrop-filter: blur(4px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+        .loader-card {
+            background: var(--surface);
+            border: 1px solid var(--border-light);
+            border-radius: 12px;
+            padding: 22px 30px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+        }
+        .spinner {
+            width: 34px;
+            height: 34px;
+            border: 3px solid var(--surface-3);
+            border-top-color: var(--accent-blue);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* Toast Notifications */
+        #toast-container {
+            position: fixed;
+            bottom: 18px;
+            right: 18px;
+            z-index: 2000;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-width: 360px;
+        }
+        .toast {
+            background: var(--surface-2);
+            border: 1px solid var(--border-light);
+            border-left: 4px solid var(--accent-blue);
+            color: var(--text-primary);
+            padding: 10px 14px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.55);
+            animation: toastIn 0.2s ease-out;
+        }
+        .toast.error { border-left-color: var(--accent-red); }
+        .toast.success { border-left-color: var(--accent-green); }
+        .toast.warn { border-left-color: var(--accent-yellow); }
+        @keyframes toastIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Responsive Layout */
+        @media (max-width: 1220px) {
+            .top-bar, .player-bar { flex-wrap: wrap; }
+        }
+        @media (max-width: 1024px) {
+            body { overflow-y: auto; height: auto; min-height: 100vh; }
+            .main-content { flex-direction: column; overflow: visible; }
+            .left-panel, .right-panel { width: 100% !important; min-width: 0; }
+            .left-panel { height: 54vh; border-bottom: 1px solid var(--border); }
+            .right-panel { height: 50vh; min-height: 360px; }
+            #drag-resizer { display: none; }
+        }
     </style>
 </head>
 <body>
 
-    <div class="top-bar">
-        <div class="logo">Market <span>Replay</span></div>
-        <div class="controls">
-            <select id="sim-symbol">
-                <option value="NIFTY">NIFTY</option>
-                <option value="BANKNIFTY">BANKNIFTY</option>
-            </select>
-            <input type="date" id="sim-date">
-            <select id="candle-interval" onchange="rebuildCandles()" title="Candle Interval">
-                <option value="1">1 Min</option>
-                <option value="2">2 Min</option>
-                <option value="3">3 Min</option>
-                <option value="5" selected>5 Min</option>
-                <option value="10">10 Min</option>
-                <option value="15">15 Min</option>
-                <option value="60">1 Hour</option>
-            </select>
-            <button class="btn-load" onclick="loadReplayData()">⬇ Load Data</button>
-        </div>
-        <div class="stats">
-            <div>SPOT: <span id="stat-spot" class="stat-val text-green">—</span></div>
-            <div>TIME: <span id="stat-time" class="stat-val text-yellow">—</span></div>
-            <a href="{% url 'admin_panel' %}" style="color:var(--text-secondary); text-decoration:none;">← Live Dashboard</a>
-        </div>
-    </div>
-
-    <div class="player-bar">
-        <button class="play-btn" id="btn-play" onclick="togglePlay()">▶</button>
-        <button class="stop-btn" onclick="resetReplay()">◼</button>
-        <button class="step-btn" onclick="stepBackward()">← -1</button>
-        <button class="step-btn" onclick="stepForward()">+1 →</button>
-        
-        <select id="sim-speed" onchange="changeSpeed()">
-            <option value="1000">Speed: 1x</option>
-            <option value="500">Speed: 2x</option>
-            <option value="200">Speed: 5x</option>
-            <option value="50">Speed: MAX</option>
-        </select>
-        
-        <div class="timeline-container">
-            <div id="slider-tooltip">09:15:00</div>
-            
-            <input type="range" id="timeline-slider" min="0" max="100" value="0" oninput="seekTimeline(this.value)" disabled>
-            <span style="font-size: 11px; color: var(--text-secondary);" id="timeline-lbl">IDLE</span>
-        </div>
-    </div>
-
-    <div class="main-content">
-        
-        <div class="left-panel">
-            <div class="sr-header">
-                <div style="color:var(--accent-red)">R: <span id="sr-res-val">—</span> [<span id="sr-res-stat">—</span>]</div>
-                <div style="color:var(--accent-green)">S: <span id="sr-sup-val">—</span> [<span id="sr-sup-stat">—</span>]</div>
+    <!-- 1. COMPACT SINGLE-ROW TOP BAR -->
+    <header class="top-bar">
+        <div class="brand-group">
+            <div class="logo">
+                <div class="logo-icon">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="11 19 2 12 11 5 11 19"></polygon>
+                        <polygon points="22 19 13 12 22 5 22 19"></polygon>
+                    </svg>
+                </div>
+                <span>Replay</span>
             </div>
-            <div class="oc-container" id="oc-table-div">
-                <div style="text-align:center; margin-top: 20%; color: var(--text-secondary);">
-                    ⏳ Please select a Date and click Load
+            <a href="{% url 'dashboard' %}" class="nav-pill" title="Back to Live Dashboard">← Live</a>
+        </div>
+
+        <div class="session-controls">
+            <div class="seg-group" id="symbol-pills">
+                {% for sym in symbols %}
+                <button type="button" class="sym-pill {% if forloop.first %}active{% endif %}" data-symbol="{{ sym }}" onclick="selectSymbol('{{ sym }}')">{{ sym }}</button>
+                {% endfor %}
+            </div>
+
+            <div class="input-group" id="expiry-wrap" title="Available Expiry Dates for Symbol">
+                <span class="input-label">Exp</span>
+                <select id="expiry-select" class="clean-select" onchange="onExpiryChange(this.value)">
+                    <option value="">Loading...</option>
+                </select>
+            </div>
+
+            <div class="input-group" id="avail-dates-wrap" title="Available Dates in Selected Expiry">
+                <span class="input-label">Date</span>
+                <select id="available-dates" class="clean-select" onchange="pickAvailableDate(this.value)">
+                    <option value="">Select expiry...</option>
+                </select>
+            </div>
+
+            <button type="button" class="btn-primary" id="btn-load" onclick="loadReplayData()">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="7 10 12 15 17 10"></polyline>
+                    <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                Load
+            </button>
+        </div>
+
+        <div class="telemetry-group">
+            <div class="tele-card">
+                <span class="tele-label">Spot</span>
+                <div class="tele-value">
+                    <span id="stat-spot" class="text-green">—</span>
+                    <span id="stat-spot-chg" class="tele-sub"></span>
+                </div>
+            </div>
+            <div class="tele-card">
+                <span class="tele-label">Time</span>
+                <div class="tele-value">
+                    <span id="stat-time" class="text-yellow">—</span>
+                </div>
+            </div>
+            <div class="tele-card">
+                <span class="tele-label">PCR</span>
+                <div class="tele-value">
+                    <span id="stat-pcr" class="text-cyan">—</span>
                 </div>
             </div>
         </div>
+    </header>
 
-        <div class="right-panel">
-            <div class="chart-container">
-                <div id="chart"></div>
-            </div>
+    <!-- 2. PLAYBACK CONTROL DECK -->
+    <div class="player-bar">
+        <div class="transport-group">
+            <button type="button" class="ctrl-btn" id="btn-reset" onclick="rewindToStart()" title="Rewind to 09:15 (Home)" disabled>⏮</button>
+            <button type="button" class="ctrl-btn" id="btn-back10" onclick="stepBy(-10)" title="Back 10 Ticks (Shift+←)" disabled>« 10</button>
+            <button type="button" class="ctrl-btn" id="btn-back1" onclick="stepBy(-1)" title="Back 1 Tick (←)" disabled>◀ -1</button>
+            <button type="button" class="play-btn" id="btn-play" onclick="togglePlay()" title="Play / Pause (Space)" disabled>▶ Play</button>
+            <button type="button" class="ctrl-btn" id="btn-fwd1" onclick="stepBy(1)" title="Forward 1 Tick (→)" disabled>+1 ▶</button>
+            <button type="button" class="ctrl-btn" id="btn-fwd10" onclick="stepBy(10)" title="Forward 10 Ticks (Shift+→)" disabled>10 »</button>
         </div>
 
+        <div class="seg-group" id="speed-pills" title="Playback Speed">
+            <button type="button" class="speed-pill active" data-speed="1000" onclick="setSpeed(1000, this)">1x</button>
+            <button type="button" class="speed-pill" data-speed="500" onclick="setSpeed(500, this)">2x</button>
+            <button type="button" class="speed-pill" data-speed="200" onclick="setSpeed(200, this)">5x</button>
+            <button type="button" class="speed-pill" data-speed="100" onclick="setSpeed(100, this)">10x</button>
+            <button type="button" class="speed-pill" data-speed="40" onclick="setSpeed(40, this)">MAX</button>
+        </div>
+
+        <div class="timeline-container">
+            <span class="time-bound" id="time-start">09:15:00</span>
+            <div class="slider-wrap">
+                <div id="slider-tooltip">09:15:00</div>
+                <input type="range" class="pro-slider" id="timeline-slider" min="0" max="100" value="0" oninput="seekTimeline(this.value)" disabled>
+            </div>
+            <span class="time-bound" id="time-end">15:30:00</span>
+        </div>
+
+        <span class="tick-badge" id="timeline-lbl">0 / 0</span>
+        <span class="status-pill" id="session-status">IDLE</span>
     </div>
 
-    <div id="loading-overlay">
-        <div class="hourglass">⏳</div>
-        <div>Fetching Historical Data from Database & Upstox...</div>
+    <!-- 3. MAIN SPLIT WORKSPACE -->
+    <div class="main-content" id="workspace">
+        <!-- LEFT: OPTION CHAIN -->
+        <section class="left-panel" id="left-panel">
+            <div class="sr-strip">
+                <div class="sr-cards">
+                    <div class="sr-box res">
+                        <span class="sr-tag text-green">RES (CE)</span>
+                        <span class="sr-strike text-green" id="sr-res-val">—</span>
+                        <span class="sr-status-badge" id="sr-res-stat">Waiting</span>
+                    </div>
+                    <div class="sr-box sup">
+                        <span class="sr-tag text-red">SUP (PE)</span>
+                        <span class="sr-strike text-red" id="sr-sup-val">—</span>
+                        <span class="sr-status-badge" id="sr-sup-stat">Waiting</span>
+                    </div>
+                </div>
+                <div class="oc-tools">
+                    <button type="button" class="mini-btn active" id="btn-toggle-iv" onclick="toggleIvColumn()" title="Show/Hide IV(Δ) Column">IV(Δ)</button>
+                    <button type="button" class="mini-btn active" id="btn-compact-nums" onclick="toggleNumberFormat()" title="Toggle Compact (L/K) vs Full Numbers">Compact</button>
+                    <button type="button" class="mini-btn" onclick="centerAtmRow()" title="Scroll Option Chain to Spot Line">◎ Center ATM</button>
+                </div>
+            </div>
+
+            <div class="oc-container" id="oc-table-div">
+                <div class="empty-state">
+                    <div class="empty-card">
+                        <div class="empty-icon">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                                <line x1="16" y1="2" x2="16" y2="6"></line>
+                                <line x1="8" y1="2" x2="8" y2="6"></line>
+                                <line x1="3" y1="10" x2="21" y2="10"></line>
+                            </svg>
+                        </div>
+                        <h3>Select a Historical Session</h3>
+                        <p>Choose an index symbol, select an <strong>Expiry Date</strong>, then pick any available trading date inside that expiry to start replaying Option Chain &amp; Price Action.</p>
+                        <div class="empty-dates-box" id="empty-dates-box" style="display:none;">
+                            <div class="empty-dates-title" id="empty-dates-title">Available Dates in Selected Expiry</div>
+                            <div class="date-chips-wrap" id="empty-date-chips"></div>
+                        </div>
+                        <div class="shortcut-row">
+                            <span><kbd>Space</kbd> Play/Pause</span>
+                            <span><kbd>←</kbd> <kbd>→</kbd> Step 1</span>
+                            <span><kbd>Shift</kbd>+<kbd>←/→</kbd> ±10</span>
+                            <span><kbd>Home</kbd> Rewind</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- DRAG RESIZER -->
+        <div id="drag-resizer" title="Drag to resize panels"></div>
+
+        <!-- RIGHT: CANDLESTICK CHART -->
+        <section class="right-panel" id="right-panel">
+            <div class="chart-toolbar">
+                <div class="tf-pills" id="tf-pills">
+                    <button type="button" class="tf-pill" data-tf="1" onclick="setTimeframe(1, this)">1m</button>
+                    <button type="button" class="tf-pill" data-tf="2" onclick="setTimeframe(2, this)">2m</button>
+                    <button type="button" class="tf-pill" data-tf="3" onclick="setTimeframe(3, this)">3m</button>
+                    <button type="button" class="tf-pill active" data-tf="5" onclick="setTimeframe(5, this)">5m</button>
+                    <button type="button" class="tf-pill" data-tf="10" onclick="setTimeframe(10, this)">10m</button>
+                    <button type="button" class="tf-pill" data-tf="15" onclick="setTimeframe(15, this)">15m</button>
+                    <button type="button" class="tf-pill" data-tf="60" onclick="setTimeframe(60, this)">1H</button>
+                </div>
+
+                <div class="chart-actions">
+                    <button type="button" class="mini-btn active" id="btn-toggle-lines" onclick="toggleChartLines()" title="Show/Hide Reversal Price Lines">Lines: ON</button>
+                    <button type="button" class="mini-btn active" id="btn-auto-follow" onclick="resetChartFollow()" title="Auto-follow latest candle (or double-click chart)">Follow: ON</button>
+                    <button type="button" class="mini-btn" onclick="fitChart()" title="Fit all visible candles">Fit</button>
+                </div>
+            </div>
+
+            <div class="chart-container">
+                <div id="ohlc-legend"></div>
+                <div id="candle-missing-banner">No intraday candle data available for this date (Option Chain replay active)</div>
+                <div id="chart"></div>
+            </div>
+
+            <div class="lines-legend-bar" id="lines-legend-bar">
+                <span style="font-size:10.5px; color:var(--text-muted);">Reversal levels will appear here once a session is loaded.</span>
+            </div>
+        </section>
     </div>
+
+    <!-- LOADING OVERLAY -->
+    <div id="loading-overlay">
+        <div class="loader-card">
+            <div class="spinner"></div>
+            <div style="font-size:13px; font-weight:700;">Loading Replay Session...</div>
+            <div style="font-size:11px; color:var(--text-secondary);">Fetching Option Chain snapshots, S/R levels &amp; intraday candles</div>
+        </div>
+    </div>
+
+    <!-- TOAST CONTAINER -->
+    <div id="toast-container"></div>
 
     <script>
+        // ── STATE ──────────────────────────────────────────────────────
+        let selectedSymbol = "{{ symbols.0|default:'NIFTY' }}";
+        let currentIntervalMin = 5;
+        let currentSpeedMs = 1000;
+        let compactNumbers = true;
+        let showIvCol = true;
+        let showReversalLines = true;
+
         let replayData = null;
+        let loadedDateStr = '';
+        let tickEpochs = [];
+        let tickSpots = [];
         let timelineIndex = 0;
+        let sessionOpenSpot = null;
         let isPlaying = false;
         let playInterval = null;
 
-        let rawCandlesData  = [];  // Upstox से आई 1-min raw candles
-        let allCandlesData  = [];  // interval के हिसाब से aggregated candles
-        let userScrolled    = false; // user ने manually scroll किया है?
+        let rawCandlesData = [];
+        let visibleCandlesCache = [];
+        let lastCandleFrameIdx = -1;
+        let lastCandleBucketSec = -1;
+        let lastCandleInterval = -1;
+        let userScrolled = false;
+        let _chartUpdating = false;
 
-        // ── Candle Aggregation Function ──────────────────────────────────
-        function aggregateCandles(rawCandles, intervalMin) {
-            if (!rawCandles || rawCandles.length === 0) return [];
-            if (intervalMin <= 1) return rawCandles; // 1 min → no change
-
-            const intervalSec = intervalMin * 60;
-            const buckets = {};
-
-            rawCandles.forEach(c => {
-                // Bucket start time: interval के शुरू में snap
-                const bucketTime = Math.floor(c.time / intervalSec) * intervalSec;
-
-                if (!buckets[bucketTime]) {
-                    buckets[bucketTime] = {
-                        time:    bucketTime,
-                        timeStr: new Date((bucketTime - 19800) * 1000)
-                                    .toLocaleTimeString('en-GB', { hour12: false, timeZone: 'Asia/Kolkata' }),
-                        open:  c.open,
-                        high:  c.high,
-                        low:   c.low,
-                        close: c.close,
-                    };
-                } else {
-                    const b = buckets[bucketTime];
-                    b.high  = Math.max(b.high, c.high);
-                    b.low   = Math.min(b.low,  c.low);
-                    b.close = c.close; // last tick का close
-                }
-            });
-
-            return Object.values(buckets).sort((a, b) => a.time - b.time);
-        }
-
-        // ── Last candle हमेशा visible रखो (right margin के साथ) ────────
-        function showLastCandle() {
-            if (userScrolled) return;  // ✅ user ने scroll किया है — मत हिलाओ
-            const barsCount = allCandlesData.length;
-            if (barsCount === 0) return;
-            _chartUpdating = true;
-            mainChart.timeScale().scrollToPosition(-5, false);
-            setTimeout(() => { _chartUpdating = false; }, 50);
-        }
-
-        // Double-click पर auto-follow फिर से ON करो
-        function resetChartFollow() {
-            userScrolled = false;
-            showLastCandle();
-        }
-
-        // ── Interval बदलने पर candles rebuild करो ──────────────────────
-        function rebuildCandles() {
-            const intervalMin = parseInt(document.getElementById('candle-interval').value) || 1;
-            allCandlesData = aggregateCandles(rawCandlesData, intervalMin);
-
-            // अगर replay चल रहा है तो current frame पर re-render
-            if (replayData && replayData.timeline.length > 0) {
-                const timeStr = replayData.timeline[timelineIndex];
-                let visibleCandles = allCandlesData.filter(c => c.timeStr <= timeStr);
-                if (visibleCandles.length > 0) {
-                    candleSeries.setData(visibleCandles);
-                    showLastCandle();
-                }
-            }
-        }
-        let ceReversalLine = null;
-        let peReversalLine = null;
-        
         let mainChart = null;
         let candleSeries = null;
-        let reversalLines = [];
-       
+        let activePriceLines = [];
 
-        // 1. CHART INITIALIZATION
+        // ── TOAST NOTIFICATIONS ────────────────────────────────────────
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            el.className = `toast ${type}`;
+            el.textContent = msg;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transition = 'opacity 0.25s ease';
+                setTimeout(() => el.remove(), 250);
+            }, 3500);
+        }
+
+        // ── NUMBER FORMATTING ──────────────────────────────────────────
+        function fmtNum(val) {
+            const n = Number(val);
+            if (!Number.isFinite(n) || n === 0) return '—';
+            if (compactNumbers) {
+                const abs = Math.abs(n);
+                if (abs >= 1e7) return (n / 1e7).toFixed(2) + 'Cr';
+                if (abs >= 1e5) return (n / 1e5).toFixed(2) + 'L';
+                if (abs >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+                return n.toFixed(0);
+            }
+            return Math.round(n).toLocaleString('en-IN');
+        }
+
+        function fmtSigned(val) {
+            const n = Number(val);
+            if (!Number.isFinite(n) || n === 0) return '—';
+            const prefix = n > 0 ? '+' : '';
+            return prefix + fmtNum(n);
+        }
+
+        function toggleNumberFormat() {
+            compactNumbers = !compactNumbers;
+            const btn = document.getElementById('btn-compact-nums');
+            btn.classList.toggle('active', compactNumbers);
+            btn.textContent = compactNumbers ? 'Compact' : 'Full';
+            if (replayData && replayData.timeline.length > 0) {
+                renderFrame(timelineIndex, false);
+            }
+        }
+
+        function toggleIvColumn() {
+            showIvCol = !showIvCol;
+            const btn = document.getElementById('btn-toggle-iv');
+            btn.classList.toggle('active', showIvCol);
+            if (replayData && replayData.timeline.length > 0) {
+                renderFrame(timelineIndex, false);
+            }
+        }
+
+        // ── SYMBOL, EXPIRY & AVAILABLE DATES ───────────────────────────
+        let datesByExpiry = {};
+        let expiriesList = [];
+        let selectedExpiry = '';
+
+        function fmtDisplayDate(iso) {
+            if (!iso || iso === 'Other') return iso || '';
+            const parts = iso.split('-');
+            if (parts.length !== 3) return iso;
+            const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+            return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+        }
+
+        function fmtDayShort(iso) {
+            const parts = iso.split('-');
+            if (parts.length !== 3) return iso;
+            const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+            const wd = d.toLocaleDateString('en-US', { weekday: 'short' });
+            const dm = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+            return `${iso} (${wd}, ${dm})`;
+        }
+
+        function selectSymbol(sym) {
+            selectedSymbol = sym;
+            document.querySelectorAll('.sym-pill').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.symbol === sym);
+            });
+            fetchAvailableDates(sym);
+        }
+
+        async function fetchAvailableDates(sym) {
+            const expSel = document.getElementById('expiry-select');
+            const dateSel = document.getElementById('available-dates');
+            expSel.innerHTML = '<option value="">Loading...</option>';
+            dateSel.innerHTML = '<option value="">Loading...</option>';
+            datesByExpiry = {};
+            expiriesList = [];
+            selectedExpiry = '';
+
+            try {
+                const res = await fetch(`/api/replay/dates/?symbol=${encodeURIComponent(sym)}`);
+                const data = await res.json();
+                expiriesList = data.expiries || [];
+                datesByExpiry = data.dates_by_expiry || {};
+
+                if (expiriesList.length === 0) {
+                    expSel.innerHTML = '<option value="">No Expiries</option>';
+                    dateSel.innerHTML = '<option value="">No Dates</option>';
+                    renderEmptyDateChips([], '');
+                    return;
+                }
+
+                expSel.innerHTML = expiriesList.map(exp => {
+                    const cnt = (datesByExpiry[exp] || []).length;
+                    const label = exp === 'Other' ? `Other (${cnt}d)` : `${fmtDisplayDate(exp)} (${cnt}d)`;
+                    return `<option value="${exp}">${label}</option>`;
+                }).join('');
+
+                // Auto-select latest expiry and its latest date
+                expSel.value = expiriesList[0];
+                onExpiryChange(expiriesList[0]);
+            } catch (err) {
+                expSel.innerHTML = '<option value="">Unavailable</option>';
+                dateSel.innerHTML = '<option value="">Unavailable</option>';
+                renderEmptyDateChips([], '');
+            }
+        }
+
+        function onExpiryChange(exp) {
+            selectedExpiry = exp;
+            const dateSel = document.getElementById('available-dates');
+            const dates = datesByExpiry[exp] || [];
+
+            if (dates.length === 0) {
+                dateSel.innerHTML = '<option value="">No Dates</option>';
+                renderEmptyDateChips([], exp);
+                return;
+            }
+
+            dateSel.innerHTML = dates.map(d => `<option value="${d}">${fmtDayShort(d)}</option>`).join('');
+            // Automatically select the first (latest) available date in this expiry
+            dateSel.value = dates[0];
+            renderEmptyDateChips(dates, exp);
+        }
+
+        function renderEmptyDateChips(dates, exp) {
+            const box = document.getElementById('empty-dates-box');
+            const title = document.getElementById('empty-dates-title');
+            const wrap = document.getElementById('empty-date-chips');
+            if (!box || !wrap) return; // table already rendered
+
+            if (!dates || dates.length === 0) {
+                box.style.display = 'none';
+                return;
+            }
+            const curDate = document.getElementById('available-dates').value;
+            title.textContent = `${selectedSymbol} · Expiry ${fmtDisplayDate(exp)} (${dates.length} session${dates.length > 1 ? 's' : ''})`;
+            wrap.innerHTML = dates.map(d =>
+                `<button type="button" class="date-chip ${d === curDate ? 'active' : ''}" onclick="quickLoadDate('${d}')">${d}</button>`
+            ).join('');
+            box.style.display = 'block';
+        }
+
+        function quickLoadDate(d) {
+            pickAvailableDate(d);
+            loadReplayData();
+        }
+
+        function pickAvailableDate(val) {
+            if (!val) return;
+            document.getElementById('available-dates').value = val;
+            document.querySelectorAll('#empty-date-chips .date-chip').forEach(ch => {
+                ch.classList.toggle('active', ch.textContent === val);
+            });
+        }
+
+        // ── CHART INITIALIZATION ───────────────────────────────────────
         function initChart() {
             const chartDiv = document.getElementById('chart');
             mainChart = LightweightCharts.createChart(chartDiv, {
                 width: chartDiv.clientWidth,
                 height: chartDiv.clientHeight,
-                layout: { background: { color: "#0f1115" }, textColor: "#8b949e" },
-                grid: { vertLines: { color: "#21262d" }, horzLines: { color: "#21262d" } },
-                timeScale: { timeVisible: true, secondsVisible: false },
+                layout: {
+                    background: { color: '#0b0e14' },
+                    textColor: '#94a3b8',
+                    fontFamily: "'Roboto Mono', monospace",
+                    fontSize: 11,
+                },
+                grid: {
+                    vertLines: { color: '#181e2c' },
+                    horzLines: { color: '#181e2c' },
+                },
+                crosshair: {
+                    mode: LightweightCharts.CrosshairMode.Normal,
+                    vertLine: { color: '#475569', width: 1, style: LightweightCharts.LineStyle.Dashed },
+                    horzLine: { color: '#475569', width: 1, style: LightweightCharts.LineStyle.Dashed },
+                },
+                rightPriceScale: {
+                    borderColor: '#262c3d',
+                    scaleMargins: { top: 0.12, bottom: 0.12 },
+                },
+                timeScale: {
+                    borderColor: '#262c3d',
+                    timeVisible: true,
+                    secondsVisible: false,
+                    rightOffset: 6,
+                    barSpacing: 9,
+                },
             });
+
             candleSeries = mainChart.addCandlestickSeries({
-                upColor: "#00c853", downColor: "#ff1744", borderVisible: false
+                upColor: '#00c853',
+                downColor: '#ff1744',
+                wickUpColor: '#00c853',
+                wickDownColor: '#ff1744',
+                borderVisible: false,
             });
-            
+
             new ResizeObserver(() => {
-                mainChart.applyOptions({ width: chartDiv.clientWidth, height: chartDiv.clientHeight });
+                mainChart.applyOptions({
+                    width: chartDiv.clientWidth,
+                    height: chartDiv.clientHeight,
+                });
             }).observe(chartDiv);
 
-            // ✅ User ने scroll किया तो flag set करो
             mainChart.timeScale().subscribeVisibleLogicalRangeChange(() => {
-                if (!_chartUpdating) userScrolled = true;
+                if (!_chartUpdating && visibleCandlesCache.length > 0) {
+                    setAutoFollow(false);
+                }
             });
+
+            mainChart.subscribeCrosshairMove(param => {
+                if (!param || !param.time || !param.seriesData) {
+                    updateOhlcLegend(visibleCandlesCache[visibleCandlesCache.length - 1] || null);
+                    return;
+                }
+                const bar = param.seriesData.get(candleSeries);
+                if (bar) {
+                    const matched = visibleCandlesCache.find(c => c.time === param.time);
+                    updateOhlcLegend({
+                        open: bar.open,
+                        high: bar.high,
+                        low: bar.low,
+                        close: bar.close,
+                        timeStr: matched ? matched.timeStr : '',
+                    });
+                } else {
+                    updateOhlcLegend(visibleCandlesCache[visibleCandlesCache.length - 1] || null);
+                }
+            });
+
+            chartDiv.addEventListener('dblclick', resetChartFollow);
         }
-        initChart();
-        let _chartUpdating = false; // chart programmatically update हो रहा है?
 
-        // Double-click पर auto-follow फिर से ON करो
-        document.getElementById('chart').addEventListener('dblclick', resetChartFollow);
+        function updateOhlcLegend(bar) {
+            const el = document.getElementById('ohlc-legend');
+            if (!bar) {
+                el.style.display = 'none';
+                return;
+            }
+            const isUp = bar.close >= bar.open;
+            const cls = isUp ? 'text-green' : 'text-red';
+            const diff = bar.close - bar.open;
+            const pct = bar.open ? ((diff / bar.open) * 100) : 0;
+            el.style.display = 'flex';
+            el.innerHTML = `
+                <span style="font-weight:800; color:#e2e8f0;">${selectedSymbol}</span>
+                ${bar.timeStr ? `<span style="color:var(--text-muted); font-size:10.5px;">${bar.timeStr}</span>` : ''}
+                <span class="ohlc-item"><span class="k">O</span><span class="v ${cls}">${bar.open.toFixed(2)}</span></span>
+                <span class="ohlc-item"><span class="k">H</span><span class="v ${cls}">${bar.high.toFixed(2)}</span></span>
+                <span class="ohlc-item"><span class="k">L</span><span class="v ${cls}">${bar.low.toFixed(2)}</span></span>
+                <span class="ohlc-item"><span class="k">C</span><span class="v ${cls}">${bar.close.toFixed(2)}</span></span>
+                <span class="ohlc-item"><span class="v ${cls}">${diff >= 0 ? '+' : ''}${diff.toFixed(2)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)</span></span>
+            `;
+        }
 
-        // 2. FETCH DATA FROM SERVER
+        function setAutoFollow(flag) {
+            userScrolled = !flag;
+            const btn = document.getElementById('btn-auto-follow');
+            btn.classList.toggle('active', flag);
+            btn.textContent = flag ? 'Follow: ON' : 'Resume Follow';
+        }
+
+        function showLastCandle() {
+            if (userScrolled || visibleCandlesCache.length === 0) return;
+            _chartUpdating = true;
+            mainChart.timeScale().scrollToPosition(-5, false);
+            setTimeout(() => { _chartUpdating = false; }, 60);
+        }
+
+        function resetChartFollow() {
+            setAutoFollow(true);
+            showLastCandle();
+        }
+
+        function fitChart() {
+            _chartUpdating = true;
+            mainChart.timeScale().fitContent();
+            setTimeout(() => { _chartUpdating = false; }, 60);
+        }
+
+        function toggleChartLines() {
+            showReversalLines = !showReversalLines;
+            const btn = document.getElementById('btn-toggle-lines');
+            btn.classList.toggle('active', showReversalLines);
+            btn.textContent = showReversalLines ? 'Lines: ON' : 'Lines: OFF';
+            if (replayData && replayData.timeline.length > 0) {
+                renderChartLines(replayData.timeline_data[replayData.timeline[timelineIndex]]);
+            }
+        }
+
+        // ── LIVE FORMING CANDLE ENGINE ─────────────────────────────────
+        function formatBucketTimeStr(bucketSec) {
+            return new Date((bucketSec - 19800) * 1000)
+                .toLocaleTimeString('en-GB', { hour12: false, timeZone: 'Asia/Kolkata' });
+        }
+
+        function buildCandlesUpTo(index) {
+            if (!replayData || index < 0 || index >= tickEpochs.length) return [];
+
+            const intervalSec = currentIntervalMin * 60;
+            const curSec = tickEpochs[index];
+            const curMinSec = Math.floor(curSec / 60) * 60;
+            const bucketMap = {};
+            let lastRawMinSec = 0;
+
+            // 1. Fold completed 1m Upstox candles strictly before current forming minute
+            if (rawCandlesData.length > 0) {
+                for (let i = 0; i < rawCandlesData.length; i++) {
+                    const c = rawCandlesData[i];
+                    if (c.time >= curMinSec) break;
+                    lastRawMinSec = c.time;
+                    const bSec = Math.floor(c.time / intervalSec) * intervalSec;
+                    if (!bucketMap[bSec]) {
+                        bucketMap[bSec] = {
+                            time: bSec,
+                            timeStr: formatBucketTimeStr(bSec),
+                            open: c.open,
+                            high: c.high,
+                            low: c.low,
+                            close: c.close,
+                        };
+                    } else {
+                        const b = bucketMap[bSec];
+                        if (c.high > b.high) b.high = c.high;
+                        if (c.low < b.low) b.low = c.low;
+                        b.close = c.close;
+                    }
+                }
+            }
+
+            // 2. Fold replay spot ticks for forming candle (and any range not covered by raw candles)
+            const tickCutoffSec = rawCandlesData.length > 0 ? (lastRawMinSec ? lastRawMinSec + 60 : 0) : 0;
+            for (let i = 0; i <= index; i++) {
+                const tSec = tickEpochs[i];
+                if (tSec < tickCutoffSec) continue;
+                const sp = tickSpots[i];
+                if (!sp || sp <= 0) continue;
+
+                const bSec = Math.floor(tSec / intervalSec) * intervalSec;
+                if (!bucketMap[bSec]) {
+                    bucketMap[bSec] = {
+                        time: bSec,
+                        timeStr: formatBucketTimeStr(bSec),
+                        open: sp,
+                        high: sp,
+                        low: sp,
+                        close: sp,
+                    };
+                } else {
+                    const b = bucketMap[bSec];
+                    if (sp > b.high) b.high = sp;
+                    if (sp < b.low) b.low = sp;
+                    b.close = sp;
+                }
+            }
+
+            return Object.values(bucketMap).sort((a, b) => a.time - b.time);
+        }
+
+        function updateChartCandlesForTick(index, forceFull = false) {
+            if (!replayData || index < 0 || index >= tickEpochs.length) return;
+
+            const intervalSec = currentIntervalMin * 60;
+            const curSec = tickEpochs[index];
+            const curBucketSec = Math.floor(curSec / intervalSec) * intervalSec;
+            const curSpot = tickSpots[index];
+
+            const canIncremental = (
+                !forceFull &&
+                index === lastCandleFrameIdx + 1 &&
+                curBucketSec === lastCandleBucketSec &&
+                currentIntervalMin === lastCandleInterval &&
+                visibleCandlesCache.length > 0 &&
+                curSpot > 0
+            );
+
+            if (canIncremental) {
+                const lastBar = visibleCandlesCache[visibleCandlesCache.length - 1];
+                if (curSpot > lastBar.high) lastBar.high = curSpot;
+                if (curSpot < lastBar.low) lastBar.low = curSpot;
+                lastBar.close = curSpot;
+                candleSeries.update(lastBar);
+            } else {
+                visibleCandlesCache = buildCandlesUpTo(index);
+                candleSeries.setData(visibleCandlesCache);
+            }
+
+            lastCandleFrameIdx = index;
+            lastCandleBucketSec = curBucketSec;
+            lastCandleInterval = currentIntervalMin;
+
+            updateOhlcLegend(visibleCandlesCache[visibleCandlesCache.length - 1] || null);
+            showLastCandle();
+        }
+
+        function setTimeframe(tf, btnEl) {
+            currentIntervalMin = tf;
+            document.querySelectorAll('.tf-pill').forEach(b => b.classList.remove('active'));
+            if (btnEl) btnEl.classList.add('active');
+            rebuildCandles();
+        }
+
+        function rebuildCandles() {
+            if (replayData && replayData.timeline.length > 0) {
+                updateChartCandlesForTick(timelineIndex, true);
+            }
+        }
+
+        // ── FETCH SESSION DATA ─────────────────────────────────────────
         async function loadReplayData() {
-            const sym = document.getElementById('sim-symbol').value;
-            const dt = document.getElementById('sim-date').value;
-            if(!dt) { alert("Please select a date first."); return; }
+            const dt = document.getElementById('available-dates').value;
+            if (!dt) {
+                showToast('Please select an expiry & date first.', 'warn');
+                return;
+            }
 
             document.getElementById('loading-overlay').style.display = 'flex';
-            resetReplay(); // Purana clear karo
+            document.getElementById('btn-load').disabled = true;
+            clearSessionState();
 
             try {
-                const response = await fetch(`/api/market-replay-data/?symbol=${sym}&date=${dt}`);
+                const expParam = selectedExpiry ? `&expiry=${encodeURIComponent(selectedExpiry)}` : '';
+                const response = await fetch(`/api/market-replay-data/?symbol=${encodeURIComponent(selectedSymbol)}&date=${encodeURIComponent(dt)}${expParam}`);
                 const data = await response.json();
-                
-                if(!data.success) {
-                    alert("Error: " + data.error);
-                    document.getElementById('loading-overlay').style.display = 'none';
+
+                if (!response.ok || !data.success) {
+                    showToast(data.error || 'Failed to load replay data.', 'error');
+                    setStatus('IDLE', '');
+                    return;
+                }
+
+                if (!data.timeline || data.timeline.length === 0) {
+                    showToast('No timeline ticks found for this date.', 'warn');
+                    setStatus('IDLE', '');
                     return;
                 }
 
                 replayData = data;
-                document.getElementById('timeline-slider').max = data.timeline.length - 1;
-                document.getElementById('timeline-slider').disabled = false;
-                
-                // Chart Data को वेरिएबल में सेव करें, लेकिन चार्ट को खाली रखें
-                // Bug 7 Fix: allCandlesData हमेशा reset करें चाहे candles हों या न हों
-                rawCandlesData = [];
-                allCandlesData = [];
-                if(data.candles && data.candles.length > 0) {
-                    rawCandlesData = data.candles.map(c => {
-                        let d = new Date(c.time);
-                        let tStr = d.toLocaleTimeString('en-GB', { hour12: false, timeZone: 'Asia/Kolkata' });
-                        return {
-                            time: d.getTime() / 1000 + 19800, // UTC → IST
-                            open: c.open, high: c.high, low: c.low, close: c.close,
-                            timeStr: tStr
-                        };
-                    }).sort((a,b) => a.time - b.time);
-                }
-                userScrolled = false; // नया data load — auto-follow ON
-                rebuildCandles(); // interval के हिसाब से aggregate करो
-                setTimeout(() => {
-                    mainChart.timeScale().applyOptions({ rightOffset: 5, barSpacing: 10 });
-                }, 100);
+                loadedDateStr = dt;
+                tickEpochs = data.timeline.map(t => Math.floor(Date.parse(`${dt}T${t}Z`) / 1000));
+                tickSpots = data.timeline.map(t => Number((data.timeline_data[t] && data.timeline_data[t].oc && data.timeline_data[t].oc.spot) || 0));
 
-                document.getElementById('loading-overlay').style.display = 'none';
-                renderFrame(0); // Pehla frame render karo
-                
+                const firstTick = data.timeline_data[data.timeline[0]];
+                sessionOpenSpot = firstTick && firstTick.oc ? firstTick.oc.spot : null;
+
+                const slider = document.getElementById('timeline-slider');
+                slider.max = data.timeline.length - 1;
+                slider.value = 0;
+                slider.disabled = false;
+                updateSliderProgress(0, data.timeline.length - 1);
+
+                document.getElementById('time-start').textContent = data.timeline[0];
+                document.getElementById('time-end').textContent = data.timeline[data.timeline.length - 1];
+                setTransportDisabled(false);
+
+                rawCandlesData = [];
+                visibleCandlesCache = [];
+                lastCandleFrameIdx = -1;
+                lastCandleBucketSec = -1;
+                lastCandleInterval = -1;
+
+                const bannerEl = document.getElementById('candle-missing-banner');
+                if (data.candles && data.candles.length > 0) {
+                    rawCandlesData = data.candles.map(c => {
+                        const d = new Date(c.time);
+                        const tStr = d.toLocaleTimeString('en-GB', { hour12: false, timeZone: 'Asia/Kolkata' });
+                        return {
+                            time: Math.floor(d.getTime() / 1000) + 19800,
+                            open: c.open,
+                            high: c.high,
+                            low: c.low,
+                            close: c.close,
+                            timeStr: tStr,
+                        };
+                    }).sort((a, b) => a.time - b.time);
+                    bannerEl.style.display = 'none';
+                } else {
+                    bannerEl.textContent = 'Candles built from live Option Chain Spot ticks (Upstox candles N/A)';
+                    bannerEl.style.display = 'block';
+                }
+
+                setAutoFollow(true);
+
+                setTimeout(() => {
+                    mainChart.timeScale().applyOptions({ rightOffset: 6, barSpacing: 9 });
+                }, 80);
+
+                setStatus('READY', 'ready');
+                renderFrame(0, true);
+                showToast(`Loaded ${selectedSymbol} (${dt}) — ${data.timeline.length} ticks`, 'success');
             } catch (error) {
-                alert("Network error: " + error);
+                showToast('Network error: ' + error.message, 'error');
+            } finally {
                 document.getElementById('loading-overlay').style.display = 'none';
+                document.getElementById('btn-load').disabled = false;
             }
         }
 
-        // views.py और trade_logic.py जैसा सटीक लॉजिक
-        function getEffectiveLevels(srRow, symbol) {
-            if (!srRow) return { r: 0, s: 0 };
-
-            let step = (symbol.includes('BANKNIFTY') || symbol.includes('SENSEX')) ? 100 : 50;
-            
-            // Resistance (R) Logic
-            let resStatus = (srRow.resistance_status || "").toUpperCase();
-            let resBase = parseFloat(srRow.resistance_strike) || 0;
-            let mRes = resStatus.match(/(?:WTB|WTT)\s+(\d+)/);
-            let resTarget = mRes ? parseFloat(mRes[1]) : resBase;
-
-            let effRes = resBase + step; // Default logic
-            if (resStatus.includes("SHIFTED WTT")) effRes = resBase + step;
-            else if (resStatus.includes("SHIFTED WTB")) effRes = resBase + step;
-            else if (resStatus.includes("WTT")) effRes = resTarget - step;
-            else if (resStatus.includes("WTB")) effRes = resTarget + step;
-            // Bug 6 Fix: STRONG case Python जैसा जोड़ा
-            else if (resStatus.includes("STRONG")) effRes = resBase + step;
-
-            // Support (S) Logic
-            let supStatus = (srRow.supprt_status || "").toUpperCase();
-            let supBase = parseFloat(srRow.supprt_strike) || 0;
-            let mSup = supStatus.match(/(?:WTB|WTT)\s+(\d+)/);
-            let supTarget = mSup ? parseFloat(mSup[1]) : supBase;
-
-            let effSup = supBase - step; // Default logic
-            if (supStatus.includes("SHIFTED WTT")) effSup = supBase - step;
-            else if (supStatus.includes("SHIFTED WTB")) effSup = supBase - step;
-            else if (supStatus.includes("WTT")) effSup = supTarget - step;
-            else if (supStatus.includes("WTB")) effSup = supTarget + step;
-            // Bug 6 Fix: STRONG case Python जैसा जोड़ा
-            else if (supStatus.includes("STRONG")) effSup = supBase - step;
-
-            return { r: effRes, s: effSup };
+        function setTransportDisabled(disabled) {
+            ['btn-reset', 'btn-back10', 'btn-back1', 'btn-play', 'btn-fwd1', 'btn-fwd10'].forEach(id => {
+                document.getElementById(id).disabled = disabled;
+            });
         }
-        // 3. RENDER FRAME (Tick by Tick)
-        // चार्ट लाइनों को ट्रैक करने के लिए ग्लोबल वेरिएबल (Script के टॉप पर रखें)
-        let activePriceLines = []; 
 
-        function renderFrame(index) {
-            // Bug 3 Fix: togglePlay() से restart होने की जगह cleanly stop करें
-            if(!replayData || index >= replayData.timeline.length) {
-                if(isPlaying) {
-                    clearInterval(playInterval);
-                    isPlaying = false;
-                    const btn = document.getElementById('btn-play');
-                    btn.innerHTML = '▶';
-                    btn.style.background = 'var(--accent-green)';
-                }
+        function setStatus(label, cls) {
+            const el = document.getElementById('session-status');
+            el.textContent = label;
+            el.className = 'status-pill' + (cls ? ' ' + cls : '');
+        }
+
+        function updateSliderProgress(val, max) {
+            const pct = max > 0 ? (val / max) * 100 : 0;
+            document.getElementById('timeline-slider').style.setProperty('--progress', `${pct}%`);
+        }
+
+        // ── RENDER FRAME ───────────────────────────────────────────────
+        function renderFrame(index, autoCenterAtm = false) {
+            if (!replayData || !replayData.timeline.length) return;
+
+            if (index >= replayData.timeline.length) {
+                stopPlayback('ENDED', 'ended');
                 return;
             }
-            
+            if (index < 0) index = 0;
+
             const timeStr = replayData.timeline[index];
-            const dataPoint = replayData.timeline_data[timeStr]; // नया डेटा स्ट्रक्चर
+            const dataPoint = replayData.timeline_data[timeStr];
+            if (!dataPoint) return;
 
-            // 1. टेबल और स्टेट्स 
-            document.getElementById('stat-time').innerText = timeStr;
-            document.getElementById('stat-spot').innerText = dataPoint.oc.spot.toFixed(2);
+            const spot = Number(dataPoint.oc.spot || 0);
+
+            // Header Telemetry
+            document.getElementById('stat-time').textContent = timeStr;
+            document.getElementById('stat-spot').textContent = spot.toFixed(2);
+
+            const chgEl = document.getElementById('stat-spot-chg');
+            if (sessionOpenSpot && sessionOpenSpot > 0) {
+                const diff = spot - sessionOpenSpot;
+                const pct = (diff / sessionOpenSpot) * 100;
+                chgEl.textContent = `${diff >= 0 ? '+' : ''}${diff.toFixed(1)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)`;
+                chgEl.className = 'tele-sub ' + (diff >= 0 ? 'text-green' : 'text-red');
+            } else {
+                chgEl.textContent = '';
+            }
+
+            // Slider & Tick Counter
+            const maxIdx = replayData.timeline.length - 1;
             document.getElementById('timeline-slider').value = index;
-            document.getElementById('timeline-lbl').innerText = `Tick ${index+1} / ${replayData.timeline.length}`;
+            updateSliderProgress(index, maxIdx);
+            document.getElementById('timeline-lbl').textContent = `${index + 1} / ${replayData.timeline.length}`;
 
-            if(dataPoint.sr) {
-                document.getElementById('sr-res-val').innerText = dataPoint.sr.resistance_strike || "—";
-                document.getElementById('sr-res-stat').innerText = dataPoint.sr.resistance_status || "—";
-                document.getElementById('sr-sup-val').innerText = dataPoint.sr.supprt_strike || "—";
-                document.getElementById('sr-sup-stat').innerText = dataPoint.sr.supprt_status || "—";
-            }
+            // SR Strip
+            const resStrike = dataPoint.sr ? Number(dataPoint.sr.resistance_strike || 0) : 0;
+            const supStrike = dataPoint.sr ? Number(dataPoint.sr.supprt_strike || 0) : 0;
+            document.getElementById('sr-res-val').textContent = resStrike ? resStrike.toFixed(0) : '—';
+            document.getElementById('sr-res-stat').textContent = (dataPoint.sr && dataPoint.sr.resistance_status) || 'Waiting';
+            document.getElementById('sr-sup-val').textContent = supStrike ? supStrike.toFixed(0) : '—';
+            document.getElementById('sr-sup-stat').textContent = (dataPoint.sr && dataPoint.sr.supprt_status) || 'Waiting';
 
-            renderOptionChainTable(dataPoint.oc.chain, dataPoint.oc.spot);
+            // Option Chain Table
+            renderOptionChainTable(dataPoint.oc.chain, spot, resStrike, supStrike, autoCenterAtm);
 
-            // 2. रिवर्सल लाइनें (जो पायथन ने भेजी हैं)
-            activePriceLines.forEach(line => candleSeries.removePriceLine(line));
-            activePriceLines = [];
+            // Reversal Lines
+            renderChartLines(dataPoint);
 
-            if (dataPoint.lines) {
-                dataPoint.lines.forEach(rev => {
-                    const line = candleSeries.createPriceLine({
-                        price: rev.price,
-                        color: rev.color,
-                        lineWidth: rev.width,
-                        lineStyle: LightweightCharts.LineStyle.Solid,
-                        axisLabelVisible: true,
-                        title: rev.label,
-                    });
-                    activePriceLines.push(line);
-                });
-            }
-
-            // 3. कैंडल अपडेट — aggregated candles में से visible दिखाओ
-            let visibleCandles = allCandlesData.filter(c => c.timeStr <= timeStr);
-            if (visibleCandles.length > 0) {
-                candleSeries.setData(visibleCandles);
-                showLastCandle();
-            }
+            // Live Forming & Completed Candles
+            updateChartCandlesForTick(index, false);
 
             timelineIndex = index;
         }
-        // 4. DRAW OPTION CHAIN TABLE (With ±15 Strikes & Color Coding)
-        function renderOptionChainTable(chainData, spot) {
-            // 1. सबसे करीबी स्ट्राइक ढूँढें
+
+        function renderChartLines(dataPoint) {
+            activePriceLines.forEach(line => {
+                try { candleSeries.removePriceLine(line); } catch (e) {}
+            });
+            activePriceLines = [];
+
+            const legendBar = document.getElementById('lines-legend-bar');
+            const lines = (dataPoint && dataPoint.lines) ? dataPoint.lines : [];
+
+            if (!showReversalLines || lines.length === 0) {
+                legendBar.innerHTML = `<span style="font-size:10.5px; color:var(--text-muted);">${showReversalLines ? 'No active reversal lines at this tick.' : 'Reversal lines hidden.'}</span>`;
+                return;
+            }
+
+            const chips = [];
+            lines.forEach(rev => {
+                const line = candleSeries.createPriceLine({
+                    price: rev.price,
+                    color: rev.color,
+                    lineWidth: rev.width || 1,
+                    lineStyle: rev.width >= 3 ? LightweightCharts.LineStyle.Solid : LightweightCharts.LineStyle.Dashed,
+                    axisLabelVisible: true,
+                    title: rev.label,
+                });
+                activePriceLines.push(line);
+                chips.push(`<span class="line-chip"><span class="line-dot" style="background:${rev.color}"></span>${rev.label}: ${Number(rev.price).toFixed(1)}</span>`);
+            });
+            legendBar.innerHTML = chips.join('');
+        }
+
+        // ── OPTION CHAIN TABLE RENDERER ────────────────────────────────
+        function unpackChainRow(r) {
+            if (!Array.isArray(r)) return { ...r };
+            return {
+                Strike_Price: r[0],
+                CE_OI: r[1], PE_OI: r[2], CE_OI_percent: r[3], PE_OI_percent: r[4],
+                CE_Volume: r[5], PE_Volume: r[6], CE_Volume_percent: r[7], PE_Volume_percent: r[8],
+                CE_COI: r[9], PE_COI: r[10], CE_COI_percent: r[11], PE_COI_percent: r[12],
+                CE_LTP: r[13], PE_LTP: r[14], CE_CLTP: r[15], PE_CLTP: r[16],
+                Reversl_Ce: r[17], Reversl_Pe: r[18],
+                CE_IV: r[19] ?? 0, PE_IV: r[20] ?? 0, CE_Delta: r[21] ?? 0, PE_Delta: r[22] ?? 0,
+            };
+        }
+
+        function renderOptionChainTable(rawChainData, spot, resStrike, supStrike, autoCenterAtm) {
+            const container = document.getElementById('oc-table-div');
+            const prevScrollTop = container.scrollTop;
+
+            if (!rawChainData || rawChainData.length === 0) {
+                container.innerHTML = '<div style="text-align:center; padding:40px; color:var(--text-muted);">No strikes at this tick.</div>';
+                return;
+            }
+
+            const chainData = rawChainData.map(unpackChainRow);
+
             let closestIdx = 0;
             let minDiff = Infinity;
             chainData.forEach((r, i) => {
-                let diff = Math.abs(r.Strike_Price - spot);
-                if(diff < minDiff) { minDiff = diff; closestIdx = i; }
+                const diff = Math.abs(r.Strike_Price - spot);
+                if (diff < minDiff) {
+                    minDiff = diff;
+                    closestIdx = i;
+                }
             });
+            const atmStrike = chainData[closestIdx].Strike_Price;
 
-            // 2. ±15 स्ट्राइक काटें (Slice)
-            let startIdx = Math.max(0, closestIdx - 15);
-            let endIdx = Math.min(chainData.length, closestIdx + 16);
-            let displayData = chainData.slice(startIdx, endIdx);
+            const startIdx = Math.max(0, closestIdx - 15);
+            const endIdx = Math.min(chainData.length, closestIdx + 16);
+            const displayData = chainData.slice(startIdx, endIdx).map(r => ({ ...r }));
 
-            // 3. कलर कोडिंग/रैंकिंग लॉजिक (टॉप 1=Green, 2=Red, 3=Yellow)
             function applyRanking(data, metricField, classField) {
-                let ranked = [...data].sort((a, b) => (b[metricField] || 0) - (a[metricField] || 0));
-                for(let idx = 0; idx < Math.min(3, ranked.length); idx++) {
-                    let row = ranked[idx];
-                    let val = row[metricField] || 0;
-                    if(idx === 0 && val > 0) row[classField] = 'bg-green';
-                    else if(idx === 1) {
-                        if(val >= 75) row[classField] = 'bg-red';
-                        else if(val >= 65) row[classField] = 'bg-yellow';
-                    }
-                    else if(idx === 2) {
-                        let val2nd = ranked[1][metricField] || 0;
-                        if(val2nd >= 75 && val >= 65) row[classField] = 'bg-yellow';
+                const ranked = [...data].sort((a, b) => (b[metricField] || 0) - (a[metricField] || 0));
+                for (let idx = 0; idx < Math.min(3, ranked.length); idx++) {
+                    const row = ranked[idx];
+                    const val = row[metricField] || 0;
+                    if (idx === 0 && val > 0) row[classField] = 'bg-green';
+                    else if (idx === 1) {
+                        if (val >= 75) row[classField] = 'bg-red';
+                        else if (val >= 65) row[classField] = 'bg-yellow';
+                    } else if (idx === 2) {
+                        const val2nd = ranked[1][metricField] || 0;
+                        if (val2nd >= 75 && val >= 65) row[classField] = 'bg-yellow';
                     }
                 }
             }
 
-            // पुराने कलर साफ़ करें
-            displayData.forEach(r => { 
-                r.CE_OI_class = ''; r.PE_OI_class = ''; 
-                r.CE_Vol_class = ''; r.PE_Vol_class = ''; 
-                r.CE_COI_class = ''; r.PE_COI_class = ''; 
+            displayData.forEach(r => {
+                r.CE_OI_class = ''; r.PE_OI_class = '';
+                r.CE_Vol_class = ''; r.PE_Vol_class = '';
+                r.CE_COI_class = ''; r.PE_COI_class = '';
             });
 
-            // कॉलम पर रैंकिंग लागू करें
             applyRanking(displayData, 'CE_OI_percent', 'CE_OI_class');
             applyRanking(displayData, 'PE_OI_percent', 'PE_OI_class');
             applyRanking(displayData, 'CE_Volume_percent', 'CE_Vol_class');
@@ -470,161 +2010,350 @@
             applyRanking(displayData, 'CE_COI_percent', 'CE_COI_class');
             applyRanking(displayData, 'PE_COI_percent', 'PE_COI_class');
 
-            // 4. HTML टेबल बनाना शुरू करें
-            let html = `<table>
-                <thead>
-                    <tr>
-                        <th colspan="4" style="background:#004d40;">RESISTANCE (CE)</th>
-                        <th rowspan="2" style="background:#000066;">STRIKE</th>
-                        <th colspan="4" style="background:#b71c1c;">SUPPORT (PE)</th>
-                    </tr>
-                    <tr>
-                        <th>CHG OI</th><th>OI</th><th>VOL</th><th>REVERSL</th>
-                        <th>REVERSL</th><th>VOL</th><th>OI</th><th>CHG OI</th>
-                    </tr>
-                </thead>
-                <tbody>`;
-                
+            let totCeCoi = 0, totCeOi = 0, totCeVol = 0;
+            let totPeCoi = 0, totPeOi = 0, totPeVol = 0;
+
+            let rowsHtml = '';
             let spotDividerDrawn = false;
 
             displayData.forEach(r => {
-                // लाल वाली स्पॉट डिवाइडर लाइन खींचें
-                if (!spotDividerDrawn && r.Strike_Price > spot) {
-                    html += `<tr class="spot-line-row">
-                                <td colspan="4" style="border-top:2px solid red; padding:0;"></td>
-                                <td style="background:var(--accent-yellow); color:#000; font-weight:bold; border:2px solid red; font-size:14px;">${spot.toFixed(2)}</td>
-                                <td colspan="4" style="border-top:2px solid red; padding:0;"></td>
-                             </tr>`;
-                    spotDividerDrawn = true;
-                }
+                totCeCoi += Number(r.CE_COI || 0);
+                totCeOi += Number(r.CE_OI || 0);
+                totCeVol += Number(r.CE_Volume || 0);
+                totPeCoi += Number(r.PE_COI || 0);
+                totPeOi += Number(r.PE_OI || 0);
+                totPeVol += Number(r.PE_Volume || 0);
 
-                // CHG OI के टेक्स्ट का कलर (Plus=Green, Minus=Red)
-                let ceCoiColor = (r.CE_COI || 0) >= 0 ? 'color:var(--accent-green)' : 'color:var(--accent-red)';
-                let peCoiColor = (r.PE_COI || 0) >= 0 ? 'color:var(--accent-green)' : 'color:var(--accent-red)';
+                const isSpotRow = !spotDividerDrawn && r.Strike_Price > spot;
+                if (isSpotRow) spotDividerDrawn = true;
 
-                html += `<tr>
-                    <td class="${r.CE_COI_class}">
-                        <div style="${ceCoiColor}; font-weight:bold;">${r.CE_COI || '-'}</div>
-                        <div class="pct-text">(${r.CE_COI_percent || 0}%)</div>
-                    </td>
-                    <td class="${r.CE_OI_class}">
-                        <div>${r.CE_OI || '-'}</div>
-                        <div class="pct-text">(${r.CE_OI_percent || 0}%)</div>
-                    </td>
-                    <td class="${r.CE_Vol_class}">
-                        <div>${r.CE_Volume || '-'}</div>
-                        <div class="pct-text">(${r.CE_Volume_percent || 0}%)</div>
-                    </td>
-                    <td>${r.Reversl_Ce || 'Breakout'}</td>
+                const ceItm = r.Strike_Price < spot ? 'itm-bg' : 'otm-bg';
+                const peItm = r.Strike_Price > spot ? 'itm-bg' : 'otm-bg';
+                const ceCoiCls = (r.CE_COI || 0) >= 0 ? 'pos-val' : 'neg-val';
+                const peCoiCls = (r.PE_COI || 0) >= 0 ? 'pos-val' : 'neg-val';
 
-                    <td style="font-weight:bold; background:#000066; font-size:13px; color:#fff;">${r.Strike_Price}</td>
+                const ceLtp = r.CE_LTP != null && r.CE_LTP > 0 ? Number(r.CE_LTP).toFixed(2) : '—';
+                const peLtp = r.PE_LTP != null && r.PE_LTP > 0 ? Number(r.PE_LTP).toFixed(2) : '—';
+                const ceCltp = Number(r.CE_CLTP || 0);
+                const peCltp = Number(r.PE_CLTP || 0);
+                const ceCltpCls = ceCltp > 0 ? 'pos-val' : (ceCltp < 0 ? 'neg-val' : '');
+                const peCltpCls = peCltp > 0 ? 'pos-val' : (peCltp < 0 ? 'neg-val' : '');
 
-                    <td>${r.Reversl_Pe || 'Breakdown'}</td>
-                    <td class="${r.PE_Vol_class}">
-                        <div>${r.PE_Volume || '-'}</div>
-                        <div class="pct-text">(${r.PE_Volume_percent || 0}%)</div>
+                const revCeVal = Number(r.Reversl_Ce || 0);
+                const revPeVal = Number(r.Reversl_Pe || 0);
+                const revCeHtml = (revCeVal > 0 && revCeVal < spot)
+                    ? '<span class="rev-break bo">Breakout</span>'
+                    : (revCeVal > 0 ? revCeVal.toFixed(2) : 'Breakout');
+                const revPeHtml = (revPeVal > 0 && revPeVal > spot)
+                    ? '<span class="rev-break bd">Breakdown</span>'
+                    : (revPeVal > 0 ? revPeVal.toFixed(2) : 'Breakdown');
+
+                const isRes = resStrike && Math.abs(r.Strike_Price - resStrike) < 0.01;
+                const isSup = supStrike && Math.abs(r.Strike_Price - supStrike) < 0.01;
+                const isAtm = Math.abs(r.Strike_Price - atmStrike) < 0.01;
+
+                const ceIvVal = Number(r.CE_IV || 0);
+                const peIvVal = Number(r.PE_IV || 0);
+                const ceDeltaVal = Number(r.CE_Delta || 0);
+                const peDeltaVal = Number(r.PE_Delta || 0);
+
+                rowsHtml += `<tr class="${isSpotRow ? 'spot-line-row' : ''}">
+                    ${showIvCol ? `<td class="${ceItm}">
+                        <div class="main-val">${ceIvVal > 0 ? ceIvVal.toFixed(1) : '—'}</div>
+                        <span class="pct-text">(${ceDeltaVal.toFixed(2)})</span>
+                    </td>` : ''}
+                    <td class="${r.CE_COI_class || ceItm}">
+                        <div class="main-val ${!r.CE_COI_class ? ceCoiCls : ''}">${fmtSigned(r.CE_COI)}</div>
+                        <span class="pct-text">(${Number(r.CE_COI_percent || 0).toFixed(1)}%)</span>
                     </td>
-                    <td class="${r.PE_OI_class}">
-                        <div>${r.PE_OI || '-'}</div>
-                        <div class="pct-text">(${r.PE_OI_percent || 0}%)</div>
+                    <td class="${r.CE_OI_class || ceItm}">
+                        <div class="main-val">${fmtNum(r.CE_OI)}</div>
+                        <span class="pct-text">(${Number(r.CE_OI_percent || 0).toFixed(1)}%)</span>
                     </td>
-                    <td class="${r.PE_COI_class}">
-                        <div style="${peCoiColor}; font-weight:bold;">${r.PE_COI || '-'}</div>
-                        <div class="pct-text">(${r.PE_COI_percent || 0}%)</div>
+                    <td class="${r.CE_Vol_class || ceItm}">
+                        <div class="main-val">${fmtNum(r.CE_Volume)}</div>
+                        <span class="pct-text">(${Number(r.CE_Volume_percent || 0).toFixed(1)}%)</span>
                     </td>
+                    <td class="${ceItm}">
+                        <div class="main-val">${ceLtp}</div>
+                        ${r.CE_LTP ? `<span class="pct-text ${ceCltpCls}">(${ceCltp >= 0 ? '+' : ''}${ceCltp.toFixed(1)})</span>` : ''}
+                    </td>
+                    <td class="${ceItm} rev-cell">${revCeHtml}</td>
+
+                    <td class="strike-cell ${isAtm ? 'atm-strike' : ''}">
+                        ${isSpotRow ? `<span class="spot-label">${spot.toFixed(2)}</span>` : ''}
+                        ${Number(r.Strike_Price).toFixed(0)}
+                        ${isRes ? '<span class="sr-cell-tag tag-r">R</span>' : ''}
+                        ${isSup ? '<span class="sr-cell-tag tag-s">S</span>' : ''}
+                    </td>
+
+                    <td class="${peItm} rev-cell">${revPeHtml}</td>
+                    <td class="${peItm}">
+                        <div class="main-val">${peLtp}</div>
+                        ${r.PE_LTP ? `<span class="pct-text ${peCltpCls}">(${peCltp >= 0 ? '+' : ''}${peCltp.toFixed(1)})</span>` : ''}
+                    </td>
+                    <td class="${r.PE_Vol_class || peItm}">
+                        <div class="main-val">${fmtNum(r.PE_Volume)}</div>
+                        <span class="pct-text">(${Number(r.PE_Volume_percent || 0).toFixed(1)}%)</span>
+                    </td>
+                    <td class="${r.PE_OI_class || peItm}">
+                        <div class="main-val">${fmtNum(r.PE_OI)}</div>
+                        <span class="pct-text">(${Number(r.PE_OI_percent || 0).toFixed(1)}%)</span>
+                    </td>
+                    <td class="${r.PE_COI_class || peItm}">
+                        <div class="main-val ${!r.PE_COI_class ? peCoiCls : ''}">${fmtSigned(r.PE_COI)}</div>
+                        <span class="pct-text">(${Number(r.PE_COI_percent || 0).toFixed(1)}%)</span>
+                    </td>
+                    ${showIvCol ? `<td class="${peItm}">
+                        <div class="main-val">${peIvVal > 0 ? peIvVal.toFixed(1) : '—'}</div>
+                        <span class="pct-text">(${peDeltaVal.toFixed(2)})</span>
+                    </td>` : ''}
                 </tr>`;
             });
-            html += `</tbody></table>`;
-            document.getElementById('oc-table-div').innerHTML = html;
-        }
 
-       
+            // Update PCR in Header
+            const pcr = totCeOi > 0 ? (totPeOi / totCeOi).toFixed(2) : '—';
+            const pcrEl = document.getElementById('stat-pcr');
+            pcrEl.textContent = pcr;
+            if (pcr !== '—') {
+                pcrEl.className = Number(pcr) >= 1 ? 'text-green' : 'text-red';
+            }
 
+            const sideSpan = showIvCol ? 6 : 5;
+            const html = `
+                <table class="oc-table">
+                    <thead>
+                        <tr>
+                            <th colspan="${sideSpan}" class="th-ce">CALLS · RESISTANCE (CE)</th>
+                            <th rowspan="2" class="th-strike" style="width:74px;">STRIKE</th>
+                            <th colspan="${sideSpan}" class="th-pe">PUTS · SUPPORT (PE)</th>
+                        </tr>
+                        <tr>
+                            ${showIvCol ? '<th>IV(Δ)</th>' : ''}<th>CHG OI</th><th>OI</th><th>VOL</th><th>LTP</th><th>REVERSL</th>
+                            <th>REVERSL</th><th>LTP</th><th>VOL</th><th>OI</th><th>CHG OI</th>${showIvCol ? '<th>IV(Δ)</th>' : ''}
+                        </tr>
+                    </thead>
+                    <tbody>${rowsHtml}</tbody>
+                    <tfoot>
+                        <tr>
+                            ${showIvCol ? '<td style="color:var(--text-muted);">IV(Δ)</td>' : ''}
+                            <td class="${totCeCoi >= 0 ? 'pos-val' : 'neg-val'}">${fmtSigned(totCeCoi)}</td>
+                            <td>${fmtNum(totCeOi)}</td>
+                            <td>${fmtNum(totCeVol)}</td>
+                            <td colspan="2" style="color:var(--text-muted);">CE TOTAL</td>
+                            <td style="background:var(--strike-bg); color:var(--accent-cyan);">PCR ${pcr}</td>
+                            <td colspan="2" style="color:var(--text-muted);">PE TOTAL</td>
+                            <td>${fmtNum(totPeVol)}</td>
+                            <td>${fmtNum(totPeOi)}</td>
+                            <td class="${totPeCoi >= 0 ? 'pos-val' : 'neg-val'}">${fmtSigned(totPeCoi)}</td>
+                            ${showIvCol ? '<td style="color:var(--text-muted);">IV(Δ)</td>' : ''}
+                        </tr>
+                    </tfoot>
+                </table>
+            `;
 
-        // 6. PLAYER CONTROLS
-        function togglePlay() {
-            const btn = document.getElementById('btn-play');
-            if(isPlaying) {
-                clearInterval(playInterval);
-                isPlaying = false;
-                btn.innerHTML = '▶';
-                btn.style.background = 'var(--accent-green)';
+            container.innerHTML = html;
+            if (autoCenterAtm) {
+                centerAtmRow();
             } else {
-                if(!replayData) return;
-                isPlaying = true;
-                btn.innerHTML = '⏸';
-                btn.style.background = 'var(--accent-yellow)';
-                let speed = parseInt(document.getElementById('sim-speed').value);
-                playInterval = setInterval(() => {
-                    renderFrame(timelineIndex + 1);
-                }, speed);
+                container.scrollTop = prevScrollTop;
             }
         }
 
-        // 7. TIMELINE HOVER TOOLTIP (माउस ले जाने पर टाइम दिखाना)
+        function centerAtmRow() {
+            const container = document.getElementById('oc-table-div');
+            const target = container.querySelector('.spot-line-row') || container.querySelector('.atm-strike');
+            if (!target) return;
+            const cRect = container.getBoundingClientRect();
+            const tRect = target.getBoundingClientRect();
+            const offset = (tRect.top - cRect.top) + container.scrollTop - (container.clientHeight / 2) + 20;
+            container.scrollTo({ top: Math.max(0, offset), behavior: 'smooth' });
+        }
+
+        // ── PLAYBACK CONTROLS ──────────────────────────────────────────
+        function stopPlayback(statusLabel = 'PAUSED', statusCls = 'paused') {
+            if (playInterval) {
+                clearInterval(playInterval);
+                playInterval = null;
+            }
+            isPlaying = false;
+            const btn = document.getElementById('btn-play');
+            btn.classList.remove('playing');
+            btn.innerHTML = '▶ Play';
+            if (replayData) setStatus(statusLabel, statusCls);
+        }
+
+        function togglePlay() {
+            if (!replayData) return;
+            if (isPlaying) {
+                stopPlayback('PAUSED', 'paused');
+                return;
+            }
+            if (timelineIndex >= replayData.timeline.length - 1) {
+                timelineIndex = 0;
+                renderFrame(0, false);
+            }
+            isPlaying = true;
+            const btn = document.getElementById('btn-play');
+            btn.classList.add('playing');
+            btn.innerHTML = '⏸ Pause';
+            setStatus('PLAYING', 'playing');
+            playInterval = setInterval(() => {
+                renderFrame(timelineIndex + 1, false);
+            }, currentSpeedMs);
+        }
+
+        function setSpeed(ms, btnEl) {
+            currentSpeedMs = ms;
+            document.querySelectorAll('.speed-pill').forEach(b => b.classList.remove('active'));
+            if (btnEl) btnEl.classList.add('active');
+            if (isPlaying) {
+                clearInterval(playInterval);
+                playInterval = setInterval(() => {
+                    renderFrame(timelineIndex + 1, false);
+                }, currentSpeedMs);
+            }
+        }
+
+        function stepBy(delta) {
+            if (!replayData) return;
+            if (isPlaying) stopPlayback('PAUSED', 'paused');
+            const target = Math.max(0, Math.min(replayData.timeline.length - 1, timelineIndex + delta));
+            renderFrame(target, false);
+        }
+
+        function seekTimeline(val) {
+            if (!replayData) return;
+            if (isPlaying) stopPlayback('PAUSED', 'paused');
+            renderFrame(parseInt(val, 10), false);
+        }
+
+        function rewindToStart() {
+            if (!replayData) return;
+            stopPlayback('READY', 'ready');
+            renderFrame(0, true);
+            showToast('Rewound to session start', 'info');
+        }
+
+        function clearSessionState() {
+            stopPlayback('IDLE', '');
+            timelineIndex = 0;
+            replayData = null;
+            loadedDateStr = '';
+            tickEpochs = [];
+            tickSpots = [];
+            sessionOpenSpot = null;
+            rawCandlesData = [];
+            visibleCandlesCache = [];
+            lastCandleFrameIdx = -1;
+            lastCandleBucketSec = -1;
+            lastCandleInterval = -1;
+            if (candleSeries) candleSeries.setData([]);
+            activePriceLines.forEach(line => { try { candleSeries.removePriceLine(line); } catch (e) {} });
+            activePriceLines = [];
+
+            const slider = document.getElementById('timeline-slider');
+            slider.value = 0;
+            slider.disabled = true;
+            updateSliderProgress(0, 1);
+            setTransportDisabled(true);
+
+            document.getElementById('timeline-lbl').textContent = '0 / 0';
+            document.getElementById('stat-spot').textContent = '—';
+            document.getElementById('stat-spot-chg').textContent = '';
+            document.getElementById('stat-time').textContent = '—';
+            document.getElementById('stat-pcr').textContent = '—';
+            document.getElementById('sr-res-val').textContent = '—';
+            document.getElementById('sr-res-stat').textContent = 'Waiting';
+            document.getElementById('sr-sup-val').textContent = '—';
+            document.getElementById('sr-sup-stat').textContent = 'Waiting';
+            document.getElementById('ohlc-legend').style.display = 'none';
+            document.getElementById('candle-missing-banner').style.display = 'none';
+            document.getElementById('lines-legend-bar').innerHTML = '<span style="font-size:10.5px; color:var(--text-muted);">Reversal levels will appear here once a session is loaded.</span>';
+        }
+
+        // ── TIMELINE HOVER TOOLTIP ─────────────────────────────────────
         const timelineSlider = document.getElementById('timeline-slider');
         const sliderTooltip = document.getElementById('slider-tooltip');
 
         timelineSlider.addEventListener('mousemove', function(e) {
             if (!replayData || !replayData.timeline) return;
-            
             const rect = timelineSlider.getBoundingClientRect();
-            const percent = (e.clientX - rect.left) / rect.width;
-            const clampedPercent = Math.max(0, Math.min(1, percent));
-            
-            const maxIndex = parseInt(timelineSlider.max);
-            const hoverIndex = Math.round(clampedPercent * maxIndex);
-            
-            const hoverTime = replayData.timeline[hoverIndex];
-            if (hoverTime) {
-                sliderTooltip.innerText = hoverTime;
-                sliderTooltip.style.display = 'block';
+            const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            const hoverIdx = Math.round(pct * parseInt(timelineSlider.max, 10));
+            const hoverTime = replayData.timeline[hoverIdx];
+            if (!hoverTime) return;
 
-                // Bug 8 Fix: tooltip को slider की left boundary से relative calculate करें
-                // ताकि right edge पर overflow न हो
-                const sliderContainerRect = timelineSlider.parentElement.getBoundingClientRect();
-                const rawLeft = e.clientX - sliderContainerRect.left;
-                const tooltipHalfWidth = sliderTooltip.offsetWidth / 2;
-                const maxLeft = sliderContainerRect.width - tooltipHalfWidth;
-                const minLeft = tooltipHalfWidth;
-                const clampedLeft = Math.max(minLeft, Math.min(maxLeft, rawLeft));
-                sliderTooltip.style.left = `${clampedLeft}px`;
+            const dp = replayData.timeline_data[hoverTime];
+            const spotStr = dp && dp.oc ? ` · ${Number(dp.oc.spot).toFixed(1)}` : '';
+            sliderTooltip.textContent = hoverTime + spotStr;
+            sliderTooltip.style.display = 'block';
+
+            const wrapRect = timelineSlider.parentElement.getBoundingClientRect();
+            const rawLeft = e.clientX - wrapRect.left;
+            const halfW = sliderTooltip.offsetWidth / 2;
+            const clampedLeft = Math.max(halfW, Math.min(wrapRect.width - halfW, rawLeft));
+            sliderTooltip.style.left = `${clampedLeft}px`;
+        });
+
+        timelineSlider.addEventListener('mouseleave', () => {
+            sliderTooltip.style.display = 'none';
+        });
+
+        // ── DRAG SPLIT RESIZER ─────────────────────────────────────────
+        (function initResizer() {
+            const resizer = document.getElementById('drag-resizer');
+            const leftPanel = document.getElementById('left-panel');
+            const workspace = document.getElementById('workspace');
+            let dragging = false;
+
+            resizer.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                dragging = true;
+                resizer.classList.add('active');
+                document.body.style.cursor = 'col-resize';
+            });
+
+            window.addEventListener('mousemove', (e) => {
+                if (!dragging) return;
+                const rect = workspace.getBoundingClientRect();
+                const pct = ((e.clientX - rect.left) / rect.width) * 100;
+                const clamped = Math.max(32, Math.min(72, pct));
+                leftPanel.style.width = `${clamped}%`;
+            });
+
+            window.addEventListener('mouseup', () => {
+                if (!dragging) return;
+                dragging = false;
+                resizer.classList.remove('active');
+                document.body.style.cursor = '';
+            });
+        })();
+
+        // ── KEYBOARD SHORTCUTS ─────────────────────────────────────────
+        document.addEventListener('keydown', (e) => {
+            const tag = (e.target.tagName || '').toLowerCase();
+            if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+            if (!replayData) return;
+
+            if (e.code === 'Space') {
+                e.preventDefault();
+                togglePlay();
+            } else if (e.code === 'ArrowRight') {
+                e.preventDefault();
+                stepBy(e.shiftKey ? 10 : 1);
+            } else if (e.code === 'ArrowLeft') {
+                e.preventDefault();
+                stepBy(e.shiftKey ? -10 : -1);
+            } else if (e.code === 'Home') {
+                e.preventDefault();
+                rewindToStart();
             }
         });
 
-        // जब माउस स्लाइडर से हटे तो टूलटिप छुपा दें
-        timelineSlider.addEventListener('mouseleave', function() {
-            sliderTooltip.style.display = 'none';
-        });
-        
-        function stepForward() { if(isPlaying) togglePlay(); renderFrame(timelineIndex + 1); }
-        function stepBackward() { if(isPlaying) togglePlay(); renderFrame(Math.max(0, timelineIndex - 1)); }
-        function seekTimeline(val) { if(isPlaying) togglePlay(); renderFrame(parseInt(val)); }
-        function changeSpeed() { if(isPlaying) { togglePlay(); togglePlay(); } }
-
-        function resetReplay() {
-            if(isPlaying) togglePlay();
-            timelineIndex = 0;
-            replayData = null;
-
-            // Bug 4 Fix: पुरानी candles और price lines chart से हटाएं
-            allCandlesData = [];
-            if(candleSeries) candleSeries.setData([]);
-            activePriceLines.forEach(line => { try { candleSeries.removePriceLine(line); } catch(e) {} });
-            activePriceLines = [];
-
-            document.getElementById('timeline-slider').value = 0;
-            document.getElementById('timeline-slider').disabled = true;
-            document.getElementById('timeline-lbl').innerText = 'IDLE';
-            document.getElementById('oc-table-div').innerHTML = '';
-            document.getElementById('stat-spot').innerText = '—';
-            document.getElementById('stat-time').innerText = '—';
-            document.getElementById('sr-res-val').innerText = '—';
-            document.getElementById('sr-res-stat').innerText = '—';
-            document.getElementById('sr-sup-val').innerText = '—';
-            document.getElementById('sr-sup-stat').innerText = '—';
-        }
-
+        // ── BOOTSTRAP ──────────────────────────────────────────────────
+        initChart();
+        fetchAvailableDates(selectedSymbol);
     </script>
 </body>
 </html>

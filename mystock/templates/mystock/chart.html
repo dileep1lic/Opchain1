@@ -285,6 +285,23 @@
     }
     #message.show { display: flex; }
 
+    .older-loading-pill {
+      position: absolute;
+      bottom: 30px;
+      left: 12px;
+      z-index: 25;
+      background: rgba(19, 23, 34, 0.9);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      padding: 4px 10px;
+      border-radius: 12px;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 600;
+      pointer-events: none;
+      display: none;
+    }
+
     /* ─── TABLE ─────────────────────────────────────── */
     .table-wrap {
       padding: 0 16px 16px;
@@ -465,6 +482,11 @@
     <span class="current-price" id="tp-close">—</span>
     <span class="price-change up" id="tp-change">—</span>
   </div>
+  <div style="display: flex; align-items: center; gap: 8px; margin-left: 12px; font-family: var(--font-mono);">
+    <span id="hdr-r-badge" style="font-size: 0.72rem; font-weight: 700; padding: 2px 7px; border-radius: 4px; background: rgba(255, 140, 0, 0.18); color: #ff8c00; border: 1px solid rgba(255, 140, 0, 0.4); display: none;">R: —</span>
+    <span id="hdr-s-badge" style="font-size: 0.72rem; font-weight: 700; padding: 2px 7px; border-radius: 4px; background: rgba(0, 191, 255, 0.18); color: #00bfff; border: 1px solid rgba(0, 191, 255, 0.4); display: none;">S: —</span>
+    <span id="hdr-case-badge" style="font-size: 0.72rem; font-weight: 700; padding: 2px 7px; border-radius: 4px; background: rgba(168, 85, 247, 0.18); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); display: none;">Case —</span>
+  </div>
   <div class="topbar-right">
     <div class="live-dot" id="live-dot" style="display:none"></div>
     <span class="badge" id="interval-badge">5m</span>
@@ -598,6 +620,7 @@
 <!-- ─── CHART ─────────────────────────────────────── -->
 <div id="chart-wrap">
   <div id="loading" class="show"><div class="spinner"></div> Data load हो रहा है...</div>
+  <div class="older-loading-pill" id="older-loading">⏳ पुराना डेटा लोड...</div>
   <div id="message"></div>
   <div id="chart"></div>
 </div>
@@ -625,6 +648,34 @@ let lastReversals  = [];
 let reversalVisible = true;
 let tableVisible   = false;
 const IST_OFFSET   = 19800;  // +5:30 in seconds
+
+const DEFAULT_BAR_SPACING  = 10; // 🟢 डिफ़ॉल्ट कैंडल चौड़ाई (pixels)
+const DEFAULT_RIGHT_OFFSET = 6;  // 🟢 दाईं तरफ़ की जगह (candles)
+
+// ── Default TimeScale Helper (Right-aligned candles with clean fixed width) ──
+function applyDefaultTimeScale(chart, count) {
+    if (!chart) return;
+    const ts = chart.timeScale();
+    ts.applyOptions({
+        barSpacing: DEFAULT_BAR_SPACING,
+        minBarSpacing: 0.5,
+        rightOffset: DEFAULT_RIGHT_OFFSET,
+        fixLeftEdge: false,
+        fixRightEdge: false,
+        shiftVisibleRangeOnNewBar: true,
+    });
+
+    if (count > 0) {
+        const container = document.getElementById("chart");
+        const w = (container && container.clientWidth > 100) ? (container.clientWidth - 55) : 500;
+        const barsThatFit = Math.max(10, Math.floor(w / DEFAULT_BAR_SPACING));
+        const to = (count - 1) + DEFAULT_RIGHT_OFFSET;
+        const from = to - barsThatFit;
+        ts.setVisibleLogicalRange({ from, to });
+    } else {
+        try { ts.scrollToRealTime(); } catch(e) {}
+    }
+}
 
 // ── LTP Levels Lines ──────────────────────────────────
 let ltpLinesSeries  = [];   // chart पर drawn lines
@@ -663,8 +714,11 @@ function initChart() {
         borderColor: '#2a2e39',
         timeVisible: true,
         secondsVisible: false,
-        rightOffset: 5,
-        barSpacing: 8,
+        rightOffset: DEFAULT_RIGHT_OFFSET,
+        barSpacing: DEFAULT_BAR_SPACING,
+        minBarSpacing: 0.5,
+        fixLeftEdge: false,
+        fixRightEdge: false,
       },
       width:  container.clientWidth,
       height: container.clientHeight,
@@ -700,28 +754,266 @@ function initChart() {
     const { width, height } = entries[0].contentRect;
     if (width > 0 && height > 0) mainChart.applyOptions({ width, height });
   }).observe(container);
+
+  mainChart.timeScale().subscribeVisibleLogicalRangeChange(range => {
+    if (!range) return;
+    if (!lazyState.isInitialLoadPending && !lazyState.isRestoring && range.from <= LAZY_LOAD_THRESHOLD) {
+      maybeLoadOlderCandles();
+    }
+  });
+}
+
+const LAZY_LOAD_THRESHOLD = 15;
+const LAZY_ERROR_COOLDOWN_MS = 4000;
+const lazyState = {
+  contextKey: '',
+  seq: 0,
+  isLoadingOlder: false,
+  hasMoreOlder: true,
+  lastErrorAt: 0,
+  isRestoring: false,
+  isInitialLoadPending: false,
+};
+
+function toChartTs(t) {
+  if (!t) return 0;
+  if (typeof t === 'number') {
+    const sec = (t > 1e11) ? Math.floor(t / 1000) : Math.floor(t);
+    return (sec > 0 && !isNaN(sec)) ? sec + IST_OFFSET : 0;
+  }
+  const ms = new Date(t).getTime();
+  return (!isNaN(ms) && ms > 0) ? Math.floor(ms / 1000) + IST_OFFSET : 0;
+}
+
+function showOlderLoading(show) {
+  const el = document.getElementById('older-loading');
+  if (el) el.style.display = show ? 'block' : 'none';
+}
+
+function resetLazyState(newContextKey) {
+  lazyState.contextKey = newContextKey;
+  lazyState.seq++;
+  lazyState.isLoadingOlder = false;
+  lazyState.hasMoreOlder = true;
+  lazyState.lastErrorAt = 0;
+  lazyState.isRestoring = false;
+  showOlderLoading(false);
+}
+
+function maybeLoadOlderCandles() {
+  if (!mainChart || !candleSeries) return;
+  if (lazyState.isInitialLoadPending || lazyState.isRestoring) return;
+  if (lazyState.isLoadingOlder || !lazyState.hasMoreOlder) return;
+  if (!window._lastCandles || window._lastCandles.length === 0) return;
+  if (lazyState.lastErrorAt && (Date.now() - lazyState.lastErrorAt) < LAZY_ERROR_COOLDOWN_MS) return;
+
+  let range = null;
+  try { range = mainChart.timeScale().getVisibleLogicalRange(); } catch(e) {}
+  if (!range || range.from > LAZY_LOAD_THRESHOLD) return;
+
+  loadOlderCandles();
+}
+
+async function loadOlderCandles() {
+  const existingRaw = window._lastCandles || [];
+  if (existingRaw.length === 0) return;
+  const firstTs = toChartTs(existingRaw[0].time);
+  if (!firstTs || firstTs <= 0) return;
+
+  const beforeUtcSec = firstTs - IST_OFFSET;
+  if (beforeUtcSec <= 0) return;
+
+  const symbol   = document.getElementById('ctrl-symbol').value.trim() || 'NIFTY';
+  const unit     = document.getElementById('ctrl-unit').value;
+  const interval = parseInt(document.getElementById('ctrl-interval').value) || 5;
+
+  const mySeq = lazyState.seq;
+  lazyState.isLoadingOlder = true;
+  showOlderLoading(true);
+
+  try {
+    const url = `/api/candle/?symbol=${encodeURIComponent(symbol)}&unit=${encodeURIComponent(unit)}&interval=${encodeURIComponent(interval)}&before=${beforeUtcSec}&reversal=0`;
+    const res = await fetch(url);
+    const data = await res.json().catch(() => ({}));
+    if (mySeq !== lazyState.seq) return;
+
+    if (!res.ok || (data && data.error && (!data.candles || data.candles.length === 0))) {
+      lazyState.lastErrorAt = Date.now();
+      return;
+    }
+
+    const rawOlder = (data && Array.isArray(data.candles))
+      ? data.candles.filter(c => {
+          const ts = toChartTs(c.time);
+          return ts > 0 && ts < firstTs;
+        })
+      : [];
+
+    if (rawOlder.length === 0) {
+      lazyState.hasMoreOlder = false;
+      return;
+    }
+
+    const added = prependCandlesWithoutJump(rawOlder, mySeq);
+    if (added <= 0 || data.has_more === false) {
+      lazyState.hasMoreOlder = false;
+    }
+  } catch (e) {
+    if (mySeq === lazyState.seq) {
+      lazyState.lastErrorAt = Date.now();
+    }
+    console.warn('Chart lazy load error:', e);
+  } finally {
+    if (mySeq === lazyState.seq) {
+      lazyState.isLoadingOlder = false;
+    }
+    showOlderLoading(false);
+  }
+}
+
+function prependCandlesWithoutJump(rawOlder, expectedSeq) {
+  if (!mainChart || !candleSeries || expectedSeq !== lazyState.seq) return 0;
+  const existingRaw = window._lastCandles || [];
+  if (existingRaw.length === 0) return 0;
+
+  let curRange = null;
+  try { curRange = mainChart.timeScale().getVisibleLogicalRange(); } catch(e) {}
+
+  const mergedMap = new Map();
+  for (const c of rawOlder) {
+    const ts = toChartTs(c.time);
+    if (ts > 0) mergedMap.set(ts, { ts, raw: c });
+  }
+  for (const c of existingRaw) {
+    const ts = toChartTs(c.time);
+    if (ts > 0) mergedMap.set(ts, { ts, raw: c });
+  }
+
+  const mergedPairs = Array.from(mergedMap.values()).sort((a, b) => a.ts - b.ts);
+  const deltaTotal = mergedPairs.length - existingRaw.length;
+  if (deltaTotal <= 0) return 0;
+
+  const mergedRaw = mergedPairs.map(p => p.raw);
+  const cdData = mergedPairs.map(p => ({
+    time: p.ts,
+    open: p.raw.open,
+    high: p.raw.high,
+    low: p.raw.low,
+    close: p.raw.close,
+  }));
+
+  const anchorIdx = curRange
+    ? Math.max(0, Math.min(existingRaw.length - 1, Math.round(curRange.from)))
+    : 0;
+  const anchorTs = toChartTs(existingRaw[anchorIdx].time);
+  const newAnchorIdx = mergedPairs.findIndex(p => p.ts === anchorTs);
+  const shift = (newAnchorIdx >= 0) ? (newAnchorIdx - anchorIdx) : deltaTotal;
+
+  lazyState.isRestoring = true;
+  try {
+    candleSeries.setData(cdData);
+    window._lastCandles = mergedRaw;
+
+    if (curRange) {
+      mainChart.timeScale().setVisibleLogicalRange({
+        from: curRange.from + shift,
+        to: curRange.to + shift,
+      });
+    }
+    updateStats(mergedRaw);
+    if (tableVisible) buildTable(mergedRaw);
+  } finally {
+    setTimeout(() => {
+      lazyState.isRestoring = false;
+      if (expectedSeq === lazyState.seq && lazyState.hasMoreOlder && mainChart) {
+        let postRange = null;
+        try { postRange = mainChart.timeScale().getVisibleLogicalRange(); } catch(e) {}
+        if (postRange && postRange.from <= 5) {
+          maybeLoadOlderCandles();
+        }
+      }
+    }, 40);
+  }
+
+  return deltaTotal;
 }
 
 // ── Update chart data ─────────────────────────────────
-function updateChartData(candles, reversals) {
+function updateChartData(candles, reversals, options = {}) {
   if (!mainChart || !candleSeries) return;
 
-  const cdData = candles.map(c => ({
-    time:  Math.floor(new Date(c.time).getTime() / 1000) + IST_OFFSET,
-    open:  c.open, high: c.high, low: c.low, close: c.close,
-  }));
+  const preserveHistory = Boolean(options.preserveHistory);
+  let workingCandles = (candles || []).slice();
 
-  candleSeries.setData(cdData);
+  if (preserveHistory && window._lastCandles && window._lastCandles.length > 0 && workingCandles.length > 0) {
+    const firstNewTs = toChartTs(workingCandles[0].time);
+    const olderPreserved = window._lastCandles.filter(c => toChartTs(c.time) < firstNewTs);
+    if (olderPreserved.length > 0) {
+      workingCandles = [...olderPreserved, ...workingCandles];
+    }
+  }
+
+  if (preserveHistory && currentBar && currentBar.time && workingCandles.length > 0) {
+    const lastW = workingCandles[workingCandles.length - 1];
+    const lastWTs = toChartTs(lastW.time);
+    if (currentBar.time > lastWTs) {
+      workingCandles.push({
+        time: new Date((currentBar.time - IST_OFFSET) * 1000).toISOString(),
+        open: currentBar.open,
+        high: currentBar.high,
+        low: currentBar.low,
+        close: currentBar.close,
+        volume: 0,
+      });
+    } else if (currentBar.time === lastWTs) {
+      workingCandles[workingCandles.length - 1] = {
+        ...lastW,
+        high: Math.max(lastW.high, currentBar.high),
+        low: Math.min(lastW.low, currentBar.low),
+        close: currentBar.close,
+      };
+    }
+  }
+
+  const prevLen = (window._lastCandles && window._chartInitialized) ? window._lastCandles.length : 0;
+  let savedRange = null;
+  if (preserveHistory && window._chartInitialized) {
+    try { savedRange = mainChart.timeScale().getVisibleLogicalRange(); } catch(e) {}
+  }
+
+  const cdData = workingCandles.map(c => ({
+    time:  toChartTs(c.time),
+    open:  c.open, high: c.high, low: c.low, close: c.close,
+  })).filter(c => c.time > 0);
+
+  if (preserveHistory) {
+    lazyState.isRestoring = true;
+  }
+  try {
+    candleSeries.setData(cdData);
+    if (savedRange) {
+      const wasAtRightEdge = prevLen > 0 && savedRange.to >= (prevLen - 2);
+      const diff = cdData.length - prevLen;
+      const targetRange = (wasAtRightEdge && diff > 0)
+        ? { from: savedRange.from + diff, to: savedRange.to + diff }
+        : savedRange;
+      mainChart.timeScale().setVisibleLogicalRange(targetRange);
+    }
+  } finally {
+    if (preserveHistory) {
+      setTimeout(() => { lazyState.isRestoring = false; }, 40);
+    }
+  }
 
   // ✅ FIX: setData() के बाद chart render complete होने का इंतज़ार करो
   // फिर reversal lines draw करो — वरना lines skip हो जाती हैं
-  setTimeout(() => updateReversalLines(candles, reversals), 0);
+  setTimeout(() => updateReversalLines(workingCandles, reversals), 0);
 
   // आखिरी कैंडल का डेटा currentBar में सेव करें
-  if (candles.length > 0) {
-      const last = candles[candles.length - 1];
+  if (workingCandles.length > 0) {
+      const last = workingCandles[workingCandles.length - 1];
       currentBar = {
-          time: Math.floor(new Date(last.time).getTime() / 1000) + IST_OFFSET,
+          time: toChartTs(last.time),
           open: last.open,
           high: last.high,
           low: last.low,
@@ -735,22 +1027,21 @@ function updateChartData(candles, reversals) {
     try {
       mainChart.priceScale('right').applyOptions({ autoScale: true });
     } catch(e) {}
-    
-    if (candles.length < 30) {
-      mainChart.timeScale().applyOptions({ rightOffset: 5, barSpacing: 20 });
-    } else {
-      mainChart.timeScale().fitContent();
-    }
-    
+
+    lazyState.isInitialLoadPending = true;
+    applyDefaultTimeScale(mainChart, cdData.length);
+    setTimeout(() => { lazyState.isInitialLoadPending = false; }, 120);
+
     window._chartInitialized = true;
   }
 
-  updateStats(candles);
+  updateStats(workingCandles);
   updateTopbar(candles);
-  if (tableVisible) buildTable(candles);
-  window._lastCandles = candles;
-  // 👇 यह नई लाइन यहाँ जोड़ें 👇
-  checkReversalAlerts(candles[candles.length - 1].close, reversals);
+  if (tableVisible) buildTable(workingCandles);
+  window._lastCandles = workingCandles;
+  if (workingCandles.length > 0) {
+    checkReversalAlerts(workingCandles[workingCandles.length - 1].close, reversals);
+  }
 }
 
 
@@ -762,16 +1053,63 @@ let currentBar = {
     low: null, 
     close: null
 };
+let prevTickSpotPrice = null;
 
-// यह फंक्शन हर 2 सेकंड में कॉल होगा
-// अब यह फंक्शन स्पॉट प्राइस के साथ-साथ सर्वर का टाइम भी लेगा
-function updateLiveCandle(liveSpotPrice, serverTimeStr) {
-    if (!candleSeries) return;
+// यह फंक्शन हर लाइव टिक पर कॉल होगा
+function updateLiveCandle(liveSpotPrice, serverTimeStr, closePrice) {
+    if (isNaN(liveSpotPrice) || liveSpotPrice <= 0) return;
+
+    const fromDate = document.getElementById('ctrl-from').value;
+    const toDate   = document.getElementById('ctrl-to').value;
+    const todayStr = getTodayStr();
+    const isToday  = (fromDate === todayStr && toDate === todayStr);
+
+    // ── 1. Topbar Price & Tick Flash ──
+    const tpClose = document.getElementById('tp-close');
+    if (tpClose) {
+        if (prevTickSpotPrice !== null) {
+            if (liveSpotPrice > prevTickSpotPrice) {
+                tpClose.style.color = 'var(--green)';
+            } else if (liveSpotPrice < prevTickSpotPrice) {
+                tpClose.style.color = 'var(--red)';
+            }
+            setTimeout(() => { if (tpClose) tpClose.style.color = '#fff'; }, 250);
+        }
+        tpClose.textContent = liveSpotPrice.toFixed(2);
+    }
+
+    // Topbar % Change calculation
+    const tpChange = document.getElementById('tp-change');
+    if (tpChange) {
+        const refPrice = closePrice || 
+                         (window._lastCandles && window._lastCandles.length > 0 ? window._lastCandles[0].open : null) || 
+                         (currentBar.open ? currentBar.open : liveSpotPrice);
+        
+        if (refPrice && refPrice > 0) {
+            const change = liveSpotPrice - refPrice;
+            const pct = ((change / refPrice) * 100).toFixed(2);
+            const isUp = change >= 0;
+            const sign = isUp ? '+' : '';
+            tpChange.textContent = `${sign}${change.toFixed(2)} (${sign}${pct}%)`;
+            tpChange.className = 'price-change ' + (isUp ? 'up' : 'down');
+        }
+    }
+
+    // ── 2. Reversal Alerts Check On Every Tick ──
+    if (typeof checkReversalAlerts === 'function' && lastReversals && lastReversals.length > 0) {
+        checkReversalAlerts(liveSpotPrice, lastReversals);
+    }
+
+    // ── 3. Candlestick Update (Only if chart is for TODAY) ──
+    if (!isToday || !candleSeries) {
+        prevTickSpotPrice = liveSpotPrice;
+        return;
+    }
 
     const unit = document.getElementById('ctrl-unit').value;
     const interval = parseInt(document.getElementById('ctrl-interval').value) || 5;
 
-    // 💡 बदलाव: कंप्यूटर के टाइम की जगह API से आए टाइम का इस्तेमाल करें
+    // Use server time if valid, else browser time
     const now = serverTimeStr ? new Date(serverTimeStr) : new Date();
 
     if (unit === 'minutes') {
@@ -786,36 +1124,108 @@ function updateLiveCandle(liveSpotPrice, serverTimeStr) {
 
     const currentTimestamp = Math.floor(now.getTime() / 1000) + IST_OFFSET;
 
-    if (currentBar.time !== currentTimestamp) {
+    // Reliable IST Market Hours Check (09:00 to 15:32 IST: Pre-market + Regular Trading)
+    const nowUtcMs = Date.now();
+    const istDate = new Date(nowUtcMs + (5.5 * 3600 * 1000));
+    const totalIstMins = istDate.getUTCHours() * 60 + istDate.getUTCMinutes();
+    const isMarketHours = (totalIstMins >= 540 && totalIstMins <= 932);
+
+    // प्री-मार्केट (09:00 - 09:15) में टाइमस्टैम्प को 09:15:00 ओपनिंग कैंडल पर रखें
+    let candleTs = currentTimestamp;
+    if (totalIstMins < 555) {
+        const d915 = new Date(now);
+        d915.setHours(9, 15, 0, 0);
+        candleTs = Math.floor(d915.getTime() / 1000) + IST_OFFSET;
+    }
+
+    const isFirstCandle = !currentBar.time;
+
+    if (!currentBar.time) {
         currentBar = {
-            time: currentTimestamp,
+            time: candleTs,
             open: liveSpotPrice,
             high: liveSpotPrice,
             low: liveSpotPrice,
             close: liveSpotPrice
         };
+    } else if (candleTs < currentBar.time) {
+        return; // पुराना टिक इग्नोर करें
+    } else if (candleTs > currentBar.time) {
+        if (!isMarketHours) {
+            currentBar.close = liveSpotPrice;
+            if (liveSpotPrice > currentBar.high) currentBar.high = liveSpotPrice;
+            if (liveSpotPrice < currentBar.low)  currentBar.low  = liveSpotPrice;
+        } else {
+            // नया टाइम इंटरवल शुरू हुआ — नई कैंडल ओपन करें
+            currentBar = {
+                time: candleTs,
+                open: liveSpotPrice,
+                high: liveSpotPrice,
+                low: liveSpotPrice,
+                close: liveSpotPrice
+            };
+        }
     } else {
+        // चालू कैंडल को टिक-बाय-टिक अपडेट करें
         currentBar.close = liveSpotPrice;
         if (liveSpotPrice > currentBar.high) currentBar.high = liveSpotPrice;
         if (liveSpotPrice < currentBar.low)  currentBar.low  = liveSpotPrice;
     }
 
-    // ── अगर chart में अभी कोई data नहीं है (पहली candle) तो
-    // price scale और time scale fit करो ताकि candle दिखे
-    if (!window._chartInitialized) {
+    // ── अगर chart में अभी कोई data नहीं है (पहली candle) तो price scale और time scale सेट करो
+    if (!window._chartInitialized || isFirstCandle) {
+        lazyState.isInitialLoadPending = true;
         try {
             mainChart.priceScale('right').applyOptions({ autoScale: true });
         } catch(e) {}
+        applyDefaultTimeScale(mainChart, 1);
+        setTimeout(() => { lazyState.isInitialLoadPending = false; }, 120);
         window._chartInitialized = true;
     }
 
     try {
         candleSeries.update(currentBar);
+        if (!window._lastCandles) window._lastCandles = [];
+        const liveIso = new Date((currentBar.time - IST_OFFSET) * 1000).toISOString();
+        const lastRaw = window._lastCandles[window._lastCandles.length - 1];
+        if (lastRaw && toChartTs(lastRaw.time) === currentBar.time) {
+            window._lastCandles[window._lastCandles.length - 1] = {
+                ...lastRaw,
+                open: currentBar.open,
+                high: currentBar.high,
+                low: currentBar.low,
+                close: currentBar.close,
+            };
+        } else if (!lastRaw || currentBar.time > toChartTs(lastRaw.time)) {
+            window._lastCandles.push({
+                time: liveIso,
+                open: currentBar.open,
+                high: currentBar.high,
+                low: currentBar.low,
+                close: currentBar.close,
+                volume: 0,
+            });
+        }
     } catch(e) {
-        // अगर candle series में पहली बार data जा रहा है
         console.warn('candleSeries.update error:', e.message);
     }
-    document.getElementById('tp-close').textContent = liveSpotPrice.toFixed(2);
+
+    // ── 4. OHLC Bar Update ──
+    const sClose = document.getElementById('s-close');
+    if (sClose) {
+        sClose.textContent = liveSpotPrice.toFixed(2);
+        sClose.className = 'ohlcv-val ' + (currentBar.close >= currentBar.open ? 'up' : 'down');
+    }
+    const sHigh = document.getElementById('s-high');
+    if (sHigh && currentBar.high !== null) {
+        sHigh.textContent = currentBar.high.toFixed(2);
+    }
+    const sLow = document.getElementById('s-low');
+    if (sLow && currentBar.low !== null) {
+        sLow.textContent = currentBar.low.toFixed(2);
+    }
+
+    prevTickSpotPrice = liveSpotPrice;
 }
 
 // ── Reversal lines ────────────────────────────────────
@@ -963,6 +1373,9 @@ async function loadChart() {
   // API को reversal flag भेजो (आज = 1, past = 0)
   const reversal = isToday ? '1' : '0';
 
+  resetLazyState(`${symbol}_${unit}_${interval}_${fromDate}_${toDate}`);
+  lazyState.isInitialLoadPending = true;
+
   showLoading(true); 
   hideMsg();
 
@@ -979,24 +1392,72 @@ async function loadChart() {
     showLoading(false);
 
     if (data.error) {
-        showMsg('❌ ' + data.error);
+        lazyState.isInitialLoadPending = false;
+        showMsg(`❌ ${data.error} <button onclick="loadChartData()" class="btn btn-sm" style="margin-left:10px;padding:2px 8px;font-size:11px;background:#ff9800;color:#000;border:none;border-radius:3px;cursor:pointer;font-weight:bold;">↻ Retry</button>`);
         return;
     }
 
     if (!data.candles || data.candles.length === 0) {
         // ── अगर आज का दिन है और मार्केट अभी-अभी खुला है (9:15–9:16 window)
-        // तो chart blank रखो — WebSocket live tick से खुद candle बनेगी
+        // तो यदि spot_price उपलब्ध है, उससे पहली candle बनाएं, अन्यथा WebSocket टिक का इंतज़ार करें
         if (isToday) {
             showLoading(false);
             hideMsg();
-            // chart initialized mark करो ताकि WebSocket काम करे
             window._chartInitialized = true;
-            // Status bar में message दिखाओ
-            showToast('⏳ मार्केट अभी-अभी खुला है। पहली candle का इंतज़ार हो रहा है...');
             document.getElementById('live-dot').style.display = 'block';
+
+            const spotVal = parseFloat(data.spot_price);
+            if (spotVal && spotVal > 0) {
+                const now = new Date();
+                const nowUtcMs = Date.now();
+                const istDate = new Date(nowUtcMs + (5.5 * 3600 * 1000));
+                const totalIstMins = istDate.getUTCHours() * 60 + istDate.getUTCMinutes();
+                const IST_OFFSET = 19800;
+                let candleTs;
+                if (totalIstMins < 555) {
+                    const d915 = new Date(now);
+                    d915.setHours(9, 15, 0, 0);
+                    candleTs = Math.floor(d915.getTime() / 1000) + IST_OFFSET;
+                } else {
+                    const intv = parseInt(document.getElementById('ctrl-interval')?.value) || 5;
+                    const roundedMin = Math.floor(now.getMinutes() / intv) * intv;
+                    const dRound = new Date(now);
+                    dRound.setMinutes(roundedMin, 0, 0);
+                    candleTs = Math.floor(dRound.getTime() / 1000) + IST_OFFSET;
+                }
+                currentBar = { time: candleTs, open: spotVal, high: spotVal, low: spotVal, close: spotVal };
+                if (candleSeries) {
+                    candleSeries.setData([currentBar]);
+                    window._lastCandles = [{
+                        time: new Date((candleTs - IST_OFFSET) * 1000).toISOString(),
+                        open: spotVal,
+                        high: spotVal,
+                        low: spotVal,
+                        close: spotVal,
+                        volume: 0,
+                    }];
+                    try { mainChart.priceScale('right').applyOptions({ autoScale: true }); } catch(e) {}
+                    applyDefaultTimeScale(mainChart, 1);
+                }
+                setTimeout(() => { lazyState.isInitialLoadPending = false; }, 120);
+                showToast(`🟢 लाइव LTP (${spotVal.toFixed(2)}) से चार्ट सक्रिय | कैंडल डेटा 09:16 पर आएगा`);
+            } else {
+                lazyState.isInitialLoadPending = false;
+                showToast('⏳ मार्केट अभी-अभी खुला है। पहली candle का इंतज़ार हो रहा है...');
+            }
+
+            if (data.reversal_lines && data.reversal_lines.length > 0) {
+                renderReversalLines(data.reversal_lines);
+            }
+            if (data.master_levels) {
+                updateMasterLevelBadges(data.master_levels);
+            }
+            // 🟢 09:16:05 AM पर पहली ऑफिशियल कैंडल फेच करने का टाइमर
+            scheduleEarlyMarketCheck();
             return;
         }
         showMsg('❌ इस range में कोई candle नहीं मिली');
+        lazyState.isInitialLoadPending = false;
         return;
     }
 
@@ -1015,8 +1476,12 @@ async function loadChart() {
 
     // ✅ FIX 3: previousSpotPrice reset ताकि false alerts न आएं
     previousSpotPrice = null;
+    prevTickSpotPrice = null;
     
     updateChartData(data.candles, lastReversals);
+    if (data.master_levels) {
+      updateMasterLevelBadges(data.master_levels);
+    }
     
     // Weekly Range lines — chart reload के बाद redraw करो (हमेशा)
     if (ltpLinesVisible) {
@@ -1032,9 +1497,12 @@ async function loadChart() {
     if (isAutoRefresh) {
       document.getElementById('live-dot').style.display = 'block';
     }
+    // 🟢 09:16:05 AM पर पहली ऑफिशियल कैंडल फेच करने का टाइमर
+    scheduleEarlyMarketCheck();
   } catch (err) {
+    lazyState.isInitialLoadPending = false;
     showLoading(false);
-    showMsg('❌ Server error: ' + err.message);
+    showMsg(`❌ Server error: ${err.message} <button onclick="loadChartData()" class="btn btn-sm" style="margin-left:10px;padding:2px 8px;font-size:11px;background:#ff9800;color:#000;border:none;border-radius:3px;cursor:pointer;font-weight:bold;">↻ Retry</button>`);
   }
   saveSettings();
 }
@@ -1081,11 +1549,78 @@ async function silentRefresh() {
     // नया डेटा सफलतापूर्वक मिलने पर चार्ट अपडेट करें
     // आज = reversal lines, past = खाली
     lastReversals = isToday ? (data.reversal_lines || []) : [];
-    updateChartData(data.candles, lastReversals);
+    updateChartData(data.candles, lastReversals, { preserveHistory: true });
+    if (data.master_levels) {
+      updateMasterLevelBadges(data.master_levels);
+    }
 
   } catch (err) {
     console.error("Auto-refresh failed:", err);
   }
+}
+
+let currentMasterLevels = {
+    R: { strike: 0, entry: null, status: '' },
+    S: { strike: 0, entry: null, status: '' },
+    scenario_no: null,
+    final_view: ''
+};
+
+function updateMasterLevelBadges(ml) {
+    if (!ml) return;
+
+    if (ml.R) {
+        if (ml.R.strike !== undefined && ml.R.strike !== null && Number(ml.R.strike) > 0) {
+            currentMasterLevels.R.strike = ml.R.strike;
+        }
+        if (ml.R.entry !== undefined && ml.R.entry !== null && Number(ml.R.entry) > 0) {
+            currentMasterLevels.R.entry = Number(ml.R.entry);
+        }
+        if (ml.R.status) {
+            currentMasterLevels.R.status = ml.R.status;
+        }
+    }
+
+    if (ml.S) {
+        if (ml.S.strike !== undefined && ml.S.strike !== null && Number(ml.S.strike) > 0) {
+            currentMasterLevels.S.strike = ml.S.strike;
+        }
+        if (ml.S.entry !== undefined && ml.S.entry !== null && Number(ml.S.entry) > 0) {
+            currentMasterLevels.S.entry = Number(ml.S.entry);
+        }
+        if (ml.S.status) {
+            currentMasterLevels.S.status = ml.S.status;
+        }
+    }
+
+    if (ml.scenario_no) currentMasterLevels.scenario_no = ml.scenario_no;
+    if (ml.final_view) currentMasterLevels.final_view = ml.final_view;
+
+    const rBadge = document.getElementById('hdr-r-badge');
+    const sBadge = document.getElementById('hdr-s-badge');
+    const caseBadge = document.getElementById('hdr-case-badge');
+
+    if (rBadge && Number(currentMasterLevels.R.strike) > 0) {
+        const entryStr = (currentMasterLevels.R.entry && Number(currentMasterLevels.R.entry) > 0)
+            ? ` (${Number(currentMasterLevels.R.entry).toFixed(1)})` : '';
+        rBadge.textContent = `R: ${currentMasterLevels.R.strike}${entryStr}`;
+        if (currentMasterLevels.R.status) rBadge.title = currentMasterLevels.R.status;
+        rBadge.style.display = 'inline-block';
+    }
+
+    if (sBadge && Number(currentMasterLevels.S.strike) > 0) {
+        const entryStr = (currentMasterLevels.S.entry && Number(currentMasterLevels.S.entry) > 0)
+            ? ` (${Number(currentMasterLevels.S.entry).toFixed(1)})` : '';
+        sBadge.textContent = `S: ${currentMasterLevels.S.strike}${entryStr}`;
+        if (currentMasterLevels.S.status) sBadge.title = currentMasterLevels.S.status;
+        sBadge.style.display = 'inline-block';
+    }
+
+    if (caseBadge && currentMasterLevels.scenario_no) {
+        const viewStr = currentMasterLevels.final_view ? ` | ${currentMasterLevels.final_view}` : '';
+        caseBadge.textContent = `Case ${currentMasterLevels.scenario_no}${viewStr}`;
+        caseBadge.style.display = 'inline-block';
+    }
 }
 
 // ── Auto refresh ──────────────────────────────────────
@@ -1117,17 +1652,58 @@ function stopAutoRefresh() {
   document.getElementById('countdown-fill').style.width = '100%';
 }
 
+// 🟢 09:16:05 AM टाइमर शेड्यूलर (Pre-market & Opening)
+let earlyMarketTimer = null;
+function scheduleEarlyMarketCheck() {
+  if (earlyMarketTimer) {
+    clearTimeout(earlyMarketTimer);
+    earlyMarketTimer = null;
+  }
+  const frm = document.getElementById('ctrl-from')?.value;
+  const to  = document.getElementById('ctrl-to')?.value;
+  const todayStr = getTodayStr();
+  if (frm !== todayStr || to !== todayStr) return;
+
+  const nowUtcMs = Date.now();
+  const istDate = new Date(nowUtcMs + (5.5 * 3600 * 1000));
+  const totalIstMins = istDate.getUTCHours() * 60 + istDate.getUTCMinutes();
+  const totalIstSecs = totalIstMins * 60 + istDate.getUTCSeconds();
+  const target916Secs = (9 * 60 + 16) * 60 + 5; // 09:16:05 AM IST
+
+  if (totalIstSecs >= (9 * 60 * 60) && totalIstSecs < target916Secs) {
+    const waitMs = (target916Secs - totalIstSecs) * 1000;
+    console.log(`⏰ Pre-market/Opening: 1st candle fetch scheduled in ${(waitMs/1000).toFixed(0)}s at 09:16:05 AM`);
+    earlyMarketTimer = setTimeout(() => {
+      console.log('⏰ 09:16:05 arrived! Fetching official completed candle data...');
+      loadChart();
+    }, waitMs);
+  }
+}
+
 function scheduleNext() {
   if (!isAutoRefresh) return;
   const seconds = parseInt(document.getElementById('refresh-interval').value);
   remainingSeconds = seconds;
   const fill = document.getElementById('countdown-fill');
-  fill.style.transition = 'none'; fill.style.width = '100%';
-  setTimeout(() => { fill.style.transition = `width ${seconds}s linear`; fill.style.width = '0%'; }, 50);
+  if (fill) {
+    fill.style.transition = 'none'; fill.style.width = '100%';
+    setTimeout(() => { fill.style.transition = `width ${seconds}s linear`; fill.style.width = '0%'; }, 50);
+  }
   clearInterval(countdownTimer);
   updateCountdownText();
   countdownTimer = setInterval(() => { remainingSeconds--; updateCountdownText(); if (remainingSeconds <= 0) clearInterval(countdownTimer); }, 1000);
   clearTimeout(autoRefreshTimer);
+
+  // 🟢 09:00 - 09:16 AM के दौरान बेकार Upstox पोलिंग बंद रखें, सीधा 09:16:05 पर चेक करें
+  const nowUtcMs = Date.now();
+  const istDate = new Date(nowUtcMs + (5.5 * 3600 * 1000));
+  const totalIstSecs = (istDate.getUTCHours() * 60 + istDate.getUTCMinutes()) * 60 + istDate.getUTCSeconds();
+  const target916Secs = (9 * 60 + 16) * 60 + 5;
+  if (totalIstSecs >= (9 * 60 * 60) && totalIstSecs < target916Secs) {
+    scheduleEarlyMarketCheck();
+    return;
+  }
+
   autoRefreshTimer = setTimeout(silentRefresh, seconds * 1000);
 }
 
@@ -1202,7 +1778,7 @@ async function fetchSymbols(query) {
 
 // ── Helpers ────────────────────────────────────────── 
 function showLoading(show) { document.getElementById('loading').classList.toggle('show', show); }
-function showMsg(msg) { const el = document.getElementById('message'); el.textContent = msg; el.classList.add('show'); }
+function showMsg(msg) { const el = document.getElementById('message'); el.innerHTML = msg; el.classList.add('show'); }
 function hideMsg() { document.getElementById('message').classList.remove('show'); }
 
 // ── Page init ──────────────────────────────────────── 
@@ -1519,12 +2095,18 @@ function toggleViewMenu(e) {
   btn.classList.toggle('open', !isOpen);
 }
 
+function closeViewMenu() {
+  const dd  = document.getElementById('view-dropdown');
+  const btn = document.getElementById('view-menu-trigger');
+  if (dd && dd.classList.contains('open')) dd.classList.remove('open');
+  if (btn && btn.classList.contains('open')) btn.classList.remove('open');
+}
+
 // Outside click पर menu बंद हो
 document.addEventListener('click', function(e) {
   const wrap = document.getElementById('view-menu-wrap');
   if (wrap && !wrap.contains(e.target)) {
-    document.getElementById('view-dropdown').classList.remove('open');
-    document.getElementById('view-menu-trigger').classList.remove('open');
+    closeViewMenu();
   }
 });
 
@@ -1534,8 +2116,9 @@ function vdToggleReversal() {
   const isOn = reversalVisible;
   const item = document.getElementById('vd-reversal');
   const pill = document.getElementById('vd-rv-pill');
-  item.classList.toggle('on', isOn);
-  pill.textContent = isOn ? 'ON' : 'OFF';
+  if (item) item.classList.toggle('on', isOn);
+  if (pill) pill.textContent = isOn ? 'ON' : 'OFF';
+  closeViewMenu();
 }
 
 // Weekly Range (View Menu)
@@ -1544,8 +2127,9 @@ function vdToggleWeeklyRange() {
   const isOn = ltpLinesVisible;
   const item = document.getElementById('vd-weekly');
   const pill = document.getElementById('vd-wr-pill');
-  item.classList.toggle('on', isOn);
-  pill.textContent = isOn ? 'ON' : 'OFF';
+  if (item) item.classList.toggle('on', isOn);
+  if (pill) pill.textContent = isOn ? 'ON' : 'OFF';
+  closeViewMenu();
 }
 
 // SR (LSR, ESR, DSR) (View Menu)
@@ -1554,9 +2138,10 @@ function vdToggleSR(type) {
   const isOn = srVisible[type];
   const item = document.getElementById(`vd-sr-${type.toLowerCase()}`);
   const pill = document.getElementById(`vd-${type.toLowerCase()}-pill`);
-  item.classList.toggle('on', isOn);
-  pill.textContent = isOn ? 'ON' : 'OFF';
+  if (item) item.classList.toggle('on', isOn);
+  if (pill) pill.textContent = isOn ? 'ON' : 'OFF';
   window[`_${type}Loaded`] = false; // हर बार fresh toast दिखाएं
+  closeViewMenu();
 }
 
 // Table (View Menu)
@@ -1565,8 +2150,9 @@ function vdToggleTable() {
   const isOn = tableVisible;
   const item = document.getElementById('vd-table');
   const pill = document.getElementById('vd-tbl-pill');
-  item.classList.toggle('on', isOn);
-  pill.textContent = isOn ? 'ON' : 'OFF';
+  if (item) item.classList.toggle('on', isOn);
+  if (pill) pill.textContent = isOn ? 'ON' : 'OFF';
+  closeViewMenu();
 }
 
 // ══════════════════════════════════════════════════════
@@ -1652,6 +2238,18 @@ function loadSettings() {
 // ══════════════════════════════════════════════════════
 let liveSocket = null;
 
+function symbolsMatch(s1, s2) {
+    if (!s1 || !s2) return false;
+    const clean1 = s1.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const clean2 = s2.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (clean1 === clean2) return true;
+    if ((clean1.includes('NIFTY50') || clean1 === 'NIFTY') && (clean2.includes('NIFTY50') || clean2 === 'NIFTY')) return true;
+    if ((clean1.includes('BANKNIFTY') || clean1.includes('NIFTYBANK')) && (clean2.includes('BANKNIFTY') || clean2.includes('NIFTYBANK'))) return true;
+    if ((clean1.includes('FINNIFTY') || clean1.includes('NIFTYFIN')) && (clean2.includes('FINNIFTY') || clean2.includes('NIFTYFIN'))) return true;
+    if ((clean1.includes('MIDCPNIFTY') || clean1.includes('MIDSELECT')) && (clean2.includes('MIDCPNIFTY') || clean2.includes('MIDSELECT'))) return true;
+    return false;
+}
+
 function startLiveTicker() {
     // अगर कोई पुराना कनेक्शन खुला है, तो उसे बंद करें
     if (liveSocket) {
@@ -1671,28 +2269,38 @@ function startLiveTicker() {
 
     liveSocket.onopen = function(e) {
         console.log("🟢 WebSocket Connected for Live Ticks on /ws/options/ !");
+        const liveDot = document.getElementById('live-dot');
+        if (liveDot) {
+            liveDot.style.display = 'block';
+            liveDot.title = 'Live Ticks Connected';
+        }
     };
 
-    // जब भी सर्वर से नया प्राइस आएगा, यह तुरंत चलेगा
+    // जब भी सर्वर से नया प्राइस (Tick) आएगा, यह तुरंत चलेगा
     liveSocket.onmessage = function(e) {
-        if (!isAutoRefresh) return; // अगर यूज़र ने ऑटो-रिफ्रेश रोका है, तो अपडेट न करें
-        
         try {
             const data = JSON.parse(e.data);
-            
-            // ✅ FIX 4: हर message पर DOM से live symbol पढ़ो — stale closure नहीं
             const currentSymbol = document.getElementById('ctrl-symbol').value.trim() || 'NIFTY';
 
-            if (data.symbol === currentSymbol && data.spot_price) {
+            if (symbolsMatch(data.symbol, currentSymbol) && data.spot_price) {
                 let spotPrice = parseFloat(data.spot_price);
                 const serverTime = data.data_time; 
-
-                // 👇 TESTING CODE START (लाइव मार्केट से पहले इसे हटा दें) 👇
-               // const fakeOffset = (Math.random() * 20) - 10; 
-               // spotPrice = spotPrice + fakeOffset;
+                const closePrice = data.close_price ? parseFloat(data.close_price) : null;
                 
-                // तुरंत कैंडल अपडेट करें! 🚀
-                updateLiveCandle(spotPrice, serverTime);
+                // तुरंत कैंडल व टॉपबार को टिक-बाय-टिक अपडेट करें! 🚀
+                updateLiveCandle(spotPrice, serverTime, closePrice);
+
+                // SR_UPDATE होने पर Master Level Badges अपडेट करें
+                if (data.message === 'SR_UPDATE') {
+                    if (data.r_strike || data.s_strike || data.scenario_no) {
+                        updateMasterLevelBadges({
+                            R: { strike: data.r_strike, entry: data.r_entry, status: data.r_status },
+                            S: { strike: data.s_strike, entry: data.s_entry, status: data.s_status },
+                            scenario_no: data.scenario_no,
+                            final_view: data.final_view
+                        });
+                    }
+                }
             }
 
         } catch (err) {

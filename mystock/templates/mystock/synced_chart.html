@@ -1,0 +1,2383 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>⚡ {{ symbol }} Synced 3-Way Chart (Spot · CE · PE)</title>
+  
+  <!-- Google Fonts for High-DPI Crisp Rendering -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Roboto+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+  
+  <!-- TradingView Lightweight Charts v4.1.3 -->
+  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-hover: #21262d;
+      --border: #30363d;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --red: #f85149;
+      --yellow: #ffc107;
+      --orange: #ff8c00;
+      --purple: #a855f7;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --mono: 'Roboto Mono', monospace;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+    }
+
+    /* ─── TOP MASTER CONTROLS BAR ─── */
+    #top-nav-bar {
+      flex: 0 0 auto;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 5px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      z-index: 50;
+    }
+
+    .nav-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .nav-left, .nav-center, .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    /* Symbol Quick Pills */
+    .symbol-pill-group {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .sym-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      cursor: pointer;
+      transition: all 0.15s;
+      border-right: 1px solid var(--border);
+      height: 24px;
+    }
+    .sym-btn:last-child { border-right: none; }
+    .sym-btn:hover { color: var(--text); background: rgba(255,255,255,0.05); }
+    .sym-btn.active {
+      background: rgba(88, 166, 255, 0.2);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    select, button {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      cursor: pointer;
+      outline: none;
+      font-family: var(--font);
+      transition: 0.15s;
+      height: 24px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    select:focus, button:hover { border-color: var(--accent); color: #fff; }
+
+    /* Timeframe Pills */
+    .tf-pills-wrap {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .tf-pill {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      cursor: pointer;
+      border-right: 1px solid var(--border);
+      border-radius: 0;
+      height: 22px;
+    }
+    .tf-pill:last-child { border-right: none; }
+    .tf-pill:hover { color: var(--text); background: rgba(255,255,255,0.05); }
+    .tf-pill.active {
+      background: rgba(63, 185, 80, 0.2);
+      color: var(--green);
+      font-weight: 700;
+    }
+
+    /* Synced Badges & Toggles */
+    .toggle-pill {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: 0.15s;
+      height: 24px;
+    }
+    .toggle-pill.on {
+      background: rgba(88, 166, 255, 0.18);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+    .toggle-pill.off {
+      background: var(--bg);
+      color: var(--muted);
+      border-color: var(--border);
+    }
+
+    /* Live Clock & Status */
+    #live-box {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10px;
+      font-weight: 700;
+      font-family: var(--mono);
+      color: var(--green);
+    }
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      background: var(--green);
+      border-radius: 50%;
+      box-shadow: 0 0 6px var(--green);
+      animation: pulse-dot 1.4s infinite;
+    }
+    @keyframes pulse-dot {
+      0%   { opacity: 1; transform: scale(1); }
+      50%  { opacity: 0.4; transform: scale(0.85); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    /* Home Button */
+    .nav-home-btn {
+      background: rgba(88, 166, 255, 0.12);
+      border: 1px solid rgba(88, 166, 255, 0.35);
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 0 9px;
+      border-radius: 4px;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 24px;
+      cursor: pointer;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .nav-home-btn:hover {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+      box-shadow: 0 0 8px rgba(88, 166, 255, 0.4);
+    }
+
+    /* Support & Resistance Badges in Header (Exact dashboard.html replica) */
+    .nav-sr-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: 2px;
+    }
+    .nav-sr-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 0 8px;
+      border-radius: 4px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 24px;
+      white-space: nowrap;
+      transition: all 0.2s ease;
+      font-family: var(--font);
+    }
+    .nav-pill-res {
+      background: #003d14;
+      border: 1px solid #005a1e;
+      color: #3fb950;
+    }
+    .sr-hdr-label-res {
+      color: #3fb950;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .sr-hdr-val-res {
+      color: #3fb950;
+      font-size: 11px;
+      font-family: var(--mono);
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .sr-hdr-val-res strong {
+      font-weight: 800;
+      font-size: 11px;
+    }
+
+    .nav-pill-sup {
+      background: #5c0101;
+      border: 1px solid #820202;
+      color: #f85149;
+    }
+    .sr-hdr-label-sup {
+      color: #f85149;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .sr-hdr-val-sup {
+      color: #f85149;
+      font-size: 11px;
+      font-family: var(--mono);
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .sr-hdr-val-sup strong {
+      font-weight: 800;
+      font-size: 11px;
+    }
+
+    .sr-hdr-status {
+      font-size: 9px;
+      opacity: 0.9;
+      font-weight: normal;
+      font-family: var(--font);
+    }
+
+    /* ─── MAIN CHARTS WORKSPACE ─── */
+    #workspace {
+      flex: 1 1 0px;
+      min-height: 0;
+      width: 100%;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+    }
+
+    /* ── Mode 1: Split (16:9 Top / Bottom) ── */
+    #workspace.layout-split {
+      flex-direction: column;
+    }
+    #workspace.layout-split #top-chart-box {
+      flex: 52 1 0px;
+      min-height: 120px;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #workspace.layout-split #v-resizer {
+      flex: 0 0 6px;
+      height: 6px;
+      width: 100%;
+      background: var(--border);
+      cursor: row-resize;
+      transition: background 0.15s;
+      z-index: 10;
+    }
+    #workspace.layout-split #v-resizer:hover, #workspace.layout-split #v-resizer.active {
+      background: var(--accent);
+    }
+    #workspace.layout-split #bottom-charts-box {
+      flex: 48 1 0px;
+      min-height: 120px;
+      width: 100%;
+      display: flex;
+      flex-direction: row;
+      overflow: hidden;
+    }
+    #workspace.layout-split #ce-panel {
+      flex: 1 1 0px;
+      min-width: 120px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #workspace.layout-split #h-resizer {
+      flex: 0 0 6px;
+      width: 6px;
+      height: 100%;
+      background: var(--border);
+      cursor: col-resize;
+      transition: background 0.15s;
+      z-index: 10;
+    }
+    #workspace.layout-split #h-resizer:hover, #workspace.layout-split #h-resizer.active {
+      background: var(--accent);
+    }
+    #workspace.layout-split #pe-panel {
+      flex: 1 1 0px;
+      min-width: 120px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Mode 2: 3 Columns (CE | SPOT | PE) ── */
+    #workspace.layout-columns {
+      flex-direction: row;
+    }
+    #workspace.layout-columns #v-resizer { display: none !important; }
+    #workspace.layout-columns #h-resizer { display: none !important; }
+    #workspace.layout-columns #bottom-charts-box { display: none !important; }
+    #workspace.layout-columns #ce-panel {
+      flex: 1 1 0px;
+      height: 100%;
+      min-width: 140px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border-right: 1px solid var(--border);
+    }
+    #workspace.layout-columns #top-chart-box {
+      flex: 1 1 0px;
+      height: 100%;
+      min-width: 140px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border-right: 1px solid var(--border);
+    }
+    #workspace.layout-columns #pe-panel {
+      flex: 1 1 0px;
+      height: 100%;
+      min-width: 140px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Individual Chart Panel */
+    .chart-panel {
+      background: var(--bg);
+      position: relative;
+      min-height: 0;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .panel-header {
+      height: 28px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 8px;
+      font-size: 11px;
+      flex: 0 0 auto;
+      gap: 6px;
+      position: relative;
+      z-index: 50;
+    }
+    .panel-title-area {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+    }
+    .panel-controls-area {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .spot-title { color: var(--accent); }
+    .ce-title   { color: var(--red); }
+    .pe-title   { color: var(--green); }
+
+    .strike-dropdown {
+      background: var(--bg);
+      color: var(--yellow);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 4px;
+      height: 22px;
+    }
+    .rev-dropdown {
+      background: var(--bg);
+      color: var(--accent);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 4px;
+      height: 22px;
+    }
+
+    .ltp-val {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      margin-left: 3px;
+    }
+    .badge-tag {
+      font-size: 9px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .source-badge {
+      font-size: 8px;
+      padding: 1px 4px;
+      border-radius: 3px;
+      white-space: nowrap;
+    }
+    .source-upstox { background: rgba(31,111,235,0.3); color: #58a6ff; border: 1px solid #1f6feb; }
+    .source-db     { background: rgba(230,162,60,0.2); color: #d29922; border: 1px solid #bb8009; }
+    .source-pre    { background: rgba(168,85,247,0.2); color: #d8b4fe; border: 1px solid rgba(168,85,247,0.4); }
+    .source-err    { background: rgba(248,81,73,0.2);  color: #f85149; border: 1px solid #f85149; }
+    .source-load   { background: transparent; color: #6e7681; border: 1px solid #30363d; }
+
+    /* Chart Canvas (fills 100% of panel space, zero height collapse) */
+    .chart-canvas {
+      flex: 1 1 0px;
+      min-height: 0;
+      width: 100%;
+      height: 100%;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .chart-canvas-el {
+      position: absolute !important;
+      top: 0;
+      left: 0;
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    /* Floating Legend Overlay on Chart */
+    .chart-legend {
+      position: absolute;
+      top: 6px;
+      left: 8px;
+      z-index: 15;
+      font-size: 11px;
+      font-family: var(--mono);
+      background: rgba(22, 27, 34, 0.75);
+      padding: 3px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .lg-o { color: var(--muted); font-size: 10px; }
+    .lg-v { font-weight: 700; margin-right: 4px; }
+
+    /* Loading overlay */
+    .loading-spin {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(0,0,0,0.8);
+      border: 1px solid var(--border);
+      padding: 6px 16px;
+      border-radius: 20px;
+      font-size: 11px;
+      color: var(--accent);
+      z-index: 30;
+      display: none;
+    }
+
+    /* Non-blocking pill shown when lazy-loading older candles on scroll */
+    .older-loading-pill {
+      position: absolute;
+      bottom: 30px;
+      left: 8px;
+      background: rgba(22, 27, 34, 0.88);
+      border: 1px solid var(--accent);
+      padding: 3px 10px;
+      border-radius: 12px;
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--accent);
+      z-index: 25;
+      pointer-events: none;
+      display: none;
+    }
+
+    /* View Dropdown */
+    .view-menu-wrap { position: relative; }
+    .view-dropdown {
+      display: none;
+      position: absolute;
+      top: 100%; right: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 0;
+      min-width: 180px;
+      z-index: 1000;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.8);
+    }
+    .view-dropdown.open { display: block; }
+    .vd-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 12px; font-size: 11px;
+      color: var(--muted); cursor: pointer;
+    }
+    .vd-item:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+    .vd-item.on { color: var(--text); }
+    .vd-item .vd-pill {
+      font-size: 9px; padding: 1px 6px; border-radius: 99px;
+      background: rgba(255,255,255,0.08); color: var(--muted);
+    }
+    .vd-item.on .vd-pill { background: rgba(63,185,80,0.2); color: var(--green); }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════
+     TOP MASTER NAVIGATION & GLOBAL CONTROLS
+     ══════════════════════════════════════════════════════ -->
+<div id="top-nav-bar">
+  <div class="nav-row">
+    <div class="nav-left">
+      <!-- Home Button -->
+      <a href="/" class="nav-home-btn" title="होम पेज (http://localhost:8000/)">🏠 Home</a>
+
+      <!-- Symbol Quick Pills -->
+      <div class="symbol-pill-group">
+        <button type="button" class="sym-btn {% if symbol == 'NIFTY' %}active{% endif %}" onclick="changeSymbol('NIFTY')">NIFTY</button>
+        <button type="button" class="sym-btn {% if symbol == 'BANKNIFTY' %}active{% endif %}" onclick="changeSymbol('BANKNIFTY')">BANKNIFTY</button>
+        <button type="button" class="sym-btn {% if symbol == 'FINNIFTY' %}active{% endif %}" onclick="changeSymbol('FINNIFTY')">FINNIFTY</button>
+        <button type="button" class="sym-btn {% if symbol == 'MIDCPNIFTY' %}active{% endif %}" onclick="changeSymbol('MIDCPNIFTY')">MIDCP</button>
+        <button type="button" class="sym-btn {% if symbol == 'SENSEX' %}active{% endif %}" onclick="changeSymbol('SENSEX')">SENSEX</button>
+      </div>
+
+      <!-- Expiry Dropdown -->
+      <select id="expiry-select" onchange="onExpiryChange(this.value)" title="Expiry Date">
+        {% for exp in expiries %}
+          <option value="{{ exp }}" {% if exp == expiry %}selected{% endif %}>📅 {{ exp }}</option>
+        {% empty %}
+          {% if expiry %}
+            <option value="{{ expiry }}" selected>📅 {{ expiry }}</option>
+          {% else %}
+            <option value="" selected>📅 Current Expiry</option>
+          {% endif %}
+        {% endfor %}
+      </select>
+
+      <!-- Timeframe Pills (Synced across 3 charts) -->
+      <div class="tf-pills-wrap">
+        <button type="button" class="tf-pill {% if interval == '1' %}active{% endif %}" id="tf-1" onclick="changeInterval(1)">1m</button>
+        <button type="button" class="tf-pill {% if interval == '3' %}active{% endif %}" id="tf-3" onclick="changeInterval(3)">3m</button>
+        <button type="button" class="tf-pill {% if interval == '5' or not interval %}active{% endif %}" id="tf-5" onclick="changeInterval(5)">5m</button>
+        <button type="button" class="tf-pill {% if interval == '15' %}active{% endif %}" id="tf-15" onclick="changeInterval(15)">15m</button>
+      </div>
+
+      <!-- Candle Countdown Timer -->
+      <span id="candle-countdown" style="font-size: 11px; font-weight:700; font-family: var(--mono); color: var(--muted); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px;" title="Candle Close Countdown">⏱ —</span>
+
+      <!-- Support & Resistance Badges (Exact dashboard.html replica) -->
+      <div class="nav-sr-box" id="nav-sr-box" title="Support & Resistance Levels">
+        <div class="nav-sr-pill nav-pill-res" id="nav-badge-r" title="Resistance (CE)">
+          <span class="sr-hdr-label-res">Resistance (CE) ↗</span>
+          <span class="sr-hdr-val-res">
+            <strong id="nav-r-val">{% if r_strike > 0 %}{{ r_strike }}{% else %}—{% endif %}</strong>
+            <span class="sr-hdr-status" id="nav-r-status">[{{ r_status|default:"STRONG" }}]</span>
+          </span>
+        </div>
+        <div class="nav-sr-pill nav-pill-sup" id="nav-badge-s" title="Support (PE)">
+          <span class="sr-hdr-label-sup">Support (PE) ↗</span>
+          <span class="sr-hdr-val-sup">
+            <strong id="nav-s-val">{% if s_strike > 0 %}{{ s_strike }}{% else %}—{% endif %}</strong>
+            <span class="sr-hdr-status" id="nav-s-status">[{{ s_status|default:"STRONG" }}]</span>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center: Global Sync Toggles -->
+    <div class="nav-center">
+      <button class="toggle-pill on" id="btn-sync-time" onclick="toggleTimeSync()" title="तीनों चार्ट्स की टाइमलाइन और ज़ूम एकसाथ सिंक करें">
+        🔗 Time Sync: ON
+      </button>
+
+      <button class="toggle-pill on" id="btn-sync-strikes" onclick="toggleStrikeSync()" title="कॉल और पुट की स्ट्राइक एकसाथ बदलें (OFF करने पर अलग-अलग चुन सकते हैं)">
+        🔗 Strikes Sync: ON
+      </button>
+
+      <button class="toggle-pill on" id="btn-sync-levels" onclick="toggleLevelsVisibility()" title="SL, Target और Estimated LTP लाइनें ऑन/ऑफ">
+        🎯 Levels: ON
+      </button>
+
+      <button id="btn-layout-toggle" onclick="toggleLayout()" title="लेआउट बदलें (16:9 Split या 3 Columns)">
+        {% if layout == 'split' %}⊞ Layout: 16:9 Split{% else %}▥ Layout: 3 Columns{% endif %}
+      </button>
+    </div>
+
+    <!-- Right: Fit, Fullscreen, Live Clock -->
+    <div class="nav-right">
+      <button onclick="resetAllChartsZoom()" title="सभी चार्ट्स का ज़ूम रीसेट करें">⟲ Fit All</button>
+      <button onclick="toggleFullscreen()" title="फुलस्क्रीन मोड">⛶ Full</button>
+
+      <!-- Live Clock & Status -->
+      <div id="live-box">
+        <span class="live-dot"></span>
+        <span id="live-clock-text">LIVE --:--:--</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     CHARTS WORKSPACE (Spot + CE + PE)
+     ══════════════════════════════════════════════════════ -->
+<div id="workspace" class="{% if layout == 'split' %}layout-split{% else %}layout-columns{% endif %}">
+
+  <!-- ── 1. MAIN SPOT / INDEX CHART PANEL ── -->
+  <div id="top-chart-box" class="chart-panel">
+    <div class="panel-header">
+      <div class="panel-title-area">
+        <span class="spot-title">📊 {{ symbol }} SPOT</span>
+        <span id="spot-price-badge" class="ltp-val" style="color:#fff;">{{ spot_price }}</span>
+        <span id="spot-change-badge" style="font-size:10px; font-weight:700;">—</span>
+      </div>
+
+      <div class="panel-controls-area">
+        <!-- View Menu -->
+        <div class="view-menu-wrap">
+          <button onclick="toggleViewMenu(event)" title="व्यू ऑप्शन्स (Reversal Lines, Weekly Range)">⚙ View ▼</button>
+          <div class="view-dropdown" id="view-dropdown">
+            <div class="vd-item on" id="vd-reversals" onclick="toggleReversalOverlay()">
+              <span>↕ Reversal Lines</span>
+              <span class="vd-pill" id="vd-rev-pill">ON</span>
+            </div>
+            <div class="vd-item on" id="vd-weekly" onclick="toggleWeeklyRangeOverlay()">
+              <span>📐 Weekly Range</span>
+              <span class="vd-pill" id="vd-wr-pill">ON</span>
+            </div>
+          </div>
+        </div>
+
+        <span class="badge-tag" style="background: rgba(88,166,255,0.2); color: var(--accent);">🟢 SPOT / INDEX</span>
+      </div>
+    </div>
+
+    <div class="chart-canvas" id="spot-chart-wrap">
+      <div class="loading-spin" id="spot-loading">⏳ Spot Candles Load...</div>
+      <div class="older-loading-pill" id="spot-older-loading">⏳ पुराना डेटा लोड...</div>
+      <div class="chart-legend" id="spot-legend">Spot Data Loading...</div>
+      <div id="spot-chart-el" class="chart-canvas-el"></div>
+    </div>
+  </div>
+
+  <!-- ↕ Vertical Resizer (Row Resize in Split mode) -->
+  <div id="v-resizer" title="माउस से ऊपर-नीचे खींचकर रीसाइज करें"></div>
+
+  <!-- ── 2 & 3. BOTTOM CHARTS ROW (CE + PE) ── -->
+  <div id="bottom-charts-box">
+
+    <!-- 📈 CE Chart Panel -->
+    <div id="ce-panel" class="chart-panel">
+      <div class="panel-header">
+        <div class="panel-title-area">
+          <span class="ce-title">📈 CE (Call)</span>
+          <select id="ce-strike-select" class="strike-dropdown" onchange="onCeStrikeChange(this.value)" title="CE Strike">
+            {% for s in strikes_list %}
+              <option value="{{ s }}" {% if s == ce_strike %}selected{% endif %}>{{ s }}{% if s == strike %} (ATM){% endif %}</option>
+            {% endfor %}
+          </select>
+          <span id="ce-ltp-badge" class="ltp-val" style="color:var(--red);">-</span>
+        </div>
+
+        <div class="panel-controls-area">
+          <span style="font-size:10px; color:var(--muted);">Rev:</span>
+          <select id="ce-rev-select" class="rev-dropdown" onchange="onCeRevChange(this.value)" title="Reversal Strike (Defaults to Support S)">
+            {% for s in strikes_list %}
+              <option value="{{ s }}" {% if s == ce_rev_strike %}selected{% endif %}>{{ s }}{% if s == strike %} (ATM){% endif %}</option>
+            {% endfor %}
+          </select>
+          <span class="source-badge source-load" id="ce-src">लोड...</span>
+        </div>
+      </div>
+
+      <div class="chart-canvas" id="ce-chart-wrap">
+        <div class="loading-spin" id="ce-loading">⏳ CE Candles Load...</div>
+        <div class="older-loading-pill" id="ce-older-loading">⏳ पुराना डेटा लोड...</div>
+        <div class="chart-legend" id="ce-legend">CE Initializing...</div>
+        <div id="ce-chart-el" class="chart-canvas-el"></div>
+      </div>
+    </div>
+
+    <!-- ↔ Horizontal Resizer -->
+    <div id="h-resizer" title="माउस से दाएँ-बाएँ खींचकर रीसाइज करें"></div>
+
+    <!-- 📉 PE Chart Panel -->
+    <div id="pe-panel" class="chart-panel">
+      <div class="panel-header">
+        <div class="panel-title-area">
+          <span class="pe-title">📉 PE (Put)</span>
+          <select id="pe-strike-select" class="strike-dropdown" onchange="onPeStrikeChange(this.value)" title="PE Strike">
+            {% for s in strikes_list %}
+              <option value="{{ s }}" {% if s == pe_strike %}selected{% endif %}>{{ s }}{% if s == strike %} (ATM){% endif %}</option>
+            {% endfor %}
+          </select>
+          <span id="pe-ltp-badge" class="ltp-val" style="color:var(--green);">-</span>
+        </div>
+
+        <div class="panel-controls-area">
+          <span style="font-size:10px; color:var(--muted);">Rev:</span>
+          <select id="pe-rev-select" class="rev-dropdown" onchange="onPeRevChange(this.value)" title="Reversal Strike (Defaults to Resistance R)">
+            {% for s in strikes_list %}
+              <option value="{{ s }}" {% if s == pe_rev_strike %}selected{% endif %}>{{ s }}{% if s == strike %} (ATM){% endif %}</option>
+            {% endfor %}
+          </select>
+          <span class="source-badge source-load" id="pe-src">लोड...</span>
+        </div>
+      </div>
+
+      <div class="chart-canvas" id="pe-chart-wrap">
+        <div class="loading-spin" id="pe-loading">⏳ PE Candles Load...</div>
+        <div class="older-loading-pill" id="pe-older-loading">⏳ पुराना डेटा लोड...</div>
+        <div class="chart-legend" id="pe-legend">PE Initializing...</div>
+        <div id="pe-chart-el" class="chart-canvas-el"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     JAVASCRIPT SYNCHRONIZER ENGINE
+     ══════════════════════════════════════════════════════ -->
+<script>
+// ── State & Initial Parameters ──
+const urlParams   = new URLSearchParams(window.location.search);
+let symbol        = (urlParams.get('symbol') || '{{ symbol }}' || 'NIFTY').toUpperCase().trim();
+let interval      = parseInt(urlParams.get('interval') || '{{ interval|default:5 }}') || 5;
+let unit          = urlParams.get('unit') || '{{ unit|default:"minutes" }}';
+let expiry        = '{{ expiry }}' || urlParams.get('expiry') || '';
+if (expiry && urlParams.get('expiry') !== expiry) {
+  try {
+    const _u = new URL(window.location.href);
+    _u.searchParams.set('expiry', expiry);
+    window.history.replaceState({}, '', _u.toString());
+  } catch(e) {}
+}
+let currentLayout = urlParams.get('layout') || '{{ layout|default:"columns" }}';
+if (['3col', '3column', '3columns', 'cols', 'column'].includes(currentLayout)) {
+  currentLayout = 'columns';
+}
+
+// Strikes
+let baseStrike    = parseFloat(urlParams.get('strike') || '{{ strike }}') || 25000;
+let ceStrike      = parseFloat(urlParams.get('ce_strike') || '{{ ce_strike }}') || baseStrike;
+let peStrike      = parseFloat(urlParams.get('pe_strike') || '{{ pe_strike }}') || baseStrike;
+let ceRevStrike   = parseFloat(urlParams.get('ce_rev_strike') || '{{ ce_rev_strike }}') || ceStrike;
+let peRevStrike   = parseFloat(urlParams.get('pe_rev_strike') || '{{ pe_rev_strike }}') || peStrike;
+let strikeStep    = parseInt('{{ step|default:50 }}') || 50;
+
+// Sync States
+let isTimeSyncActive   = true;
+let isStrikeSyncActive = true;
+let isLevelsVisible    = true;
+let isReversalVisible  = true;
+let isWeeklyRangeVisible = true;
+
+// Charts & Series Handles
+let spotChart = null, spotSeries = null, spotCurrentBar = null;
+let ceChart   = null, ceSeries   = null, ceCurrentBar   = null;
+let peChart   = null, peSeries   = null, peCurrentBar   = null;
+
+// Reversal Lines & Price Lines
+let spotReversalSeries = [];
+let spotReversalPriceLines = [];
+let lastSpotReversals  = [];
+let lastSpotWeeklyRow  = null;
+let spotWeeklySeries   = [];
+let cePriceLines       = { sl: null, tgt: null, est: null };
+let pePriceLines       = { sl: null, tgt: null, est: null };
+let ceLevelsData       = { sl: 0, tgt: 0, est: 0 };
+let peLevelsData       = { sl: 0, tgt: 0, est: 0 };
+
+const IST_OFFSET = 19800; // 5h 30m in seconds
+
+function toTs(t) {
+  if (!t) return 0;
+  let sec = 0;
+  if (typeof t === 'number') {
+    sec = (t > 1e11) ? Math.floor(t / 1000) : Math.floor(t);
+    return (sec > 0 && !isNaN(sec)) ? sec + IST_OFFSET : 0;
+  }
+  let str = String(t).trim();
+  if (!str) return 0;
+  const hasTz = /([+-]\d{2}:?\d{2}|Z)$/i.test(str);
+  if (!hasTz) str = str.replace(' ', 'T') + '+05:30';
+  const d = new Date(str);
+  const ms = d.getTime();
+  if (isNaN(ms) || ms <= 0) return 0;
+  return Math.floor(ms / 1000) + IST_OFFSET;
+}
+
+function formatIstTime(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts * 1000);
+  const day = d.getUTCDate();
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const mon = months[d.getUTCMonth()];
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${day} ${mon} ${hh}:${mm}`;
+}
+
+function markSrc(id, src) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.className = 'source-badge';
+  if (src === 'upstox' || src === 'upstox_cache') {
+    el.className += ' source-upstox'; el.textContent = '✅ Upstox Live';
+  } else if (src === 'market_opening') {
+    el.className += ' source-upstox'; el.textContent = '⚡ Live Opening';
+  } else if (src === 'db_fallback') {
+    el.className += ' source-db'; el.textContent = '⚠️ DB Fallback';
+  } else if (src === 'pre_market') {
+    el.className += ' source-pre'; el.textContent = '⏱ Pre-Market';
+  } else if (src === 'error') {
+    el.className += ' source-err'; el.textContent = '❌ Error';
+  } else {
+    el.className += ' source-load'; el.textContent = src || '—';
+  }
+}
+
+// ══════════════════════════════════════════════════════
+//  1. INITIALIZE LIGHTWEIGHT CHARTS
+// ══════════════════════════════════════════════════════
+const DEFAULT_BAR_SPACING  = 6; // 🟢 6px स्लीक चौड़ाई (चार्ट्स में कैंडल्स बिल्कुल सही व कॉम्पैक्ट दिखेंगी)
+const DEFAULT_RIGHT_OFFSET = 5; // 🟢 दाईं तरफ़ 5 कैंडल्स की जगह
+
+function applyDefaultTimeScale(chart) {
+  if (!chart) return;
+  const ts = chart.timeScale();
+  ts.applyOptions({
+    barSpacing: DEFAULT_BAR_SPACING,
+    minBarSpacing: 0.5,
+    rightOffset: DEFAULT_RIGHT_OFFSET,
+    fixLeftEdge: false,
+    fixRightEdge: false,
+    shiftVisibleRangeOnNewBar: true,
+  });
+  try {
+    ts.scrollToPosition(0, false);
+  } catch(e) {
+    try { ts.scrollToRealTime(); } catch(err) {}
+  }
+}
+
+function createLightweightChart(containerId) {
+  const container = document.getElementById(containerId);
+  const chart = LightweightCharts.createChart(container, {
+    width: container.clientWidth || 300,
+    height: container.clientHeight || 200,
+    layout: {
+      background: { color: '#0d1117' },
+      textColor: '#8b949e',
+      fontFamily: "'Roboto Mono', monospace",
+      fontSize: 10,
+    },
+    grid: {
+      vertLines: { color: '#151c27' },
+      horzLines: { color: '#151c27' },
+    },
+    crosshair: {
+      mode: LightweightCharts.CrosshairMode.Normal,
+    },
+    timeScale: {
+      borderColor: '#2a2d35',
+      timeVisible: true,
+      secondsVisible: false,
+      rightOffset: DEFAULT_RIGHT_OFFSET,
+      barSpacing: DEFAULT_BAR_SPACING,
+      minBarSpacing: 0.5,
+      shiftVisibleRangeOnNewBar: true,
+    },
+    rightPriceScale: {
+      borderColor: '#2a2d35',
+      autoScale: true,
+      alignLabels: true,
+    },
+    handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true },
+    handleScale:  { mouseWheel: true, pinch: true, axisPressedMouseMove: true },
+  });
+
+  return chart;
+}
+
+function initAllCharts() {
+  // Spot Chart
+  spotChart = createLightweightChart('spot-chart-el');
+  spotSeries = spotChart.addCandlestickSeries({
+    upColor: '#3fb950', downColor: '#f85149',
+    wickUpColor: '#3fb950', wickDownColor: '#f85149',
+    borderVisible: false,
+  });
+
+  // CE Chart
+  ceChart = createLightweightChart('ce-chart-el');
+  ceSeries = ceChart.addCandlestickSeries({
+    upColor: '#3fb950', downColor: '#f85149',
+    wickUpColor: '#3fb950', wickDownColor: '#f85149',
+    borderVisible: false,
+  });
+
+  // PE Chart
+  peChart = createLightweightChart('pe-chart-el');
+  peSeries = peChart.addCandlestickSeries({
+    upColor: '#3fb950', downColor: '#f85149',
+    wickUpColor: '#3fb950', wickDownColor: '#f85149',
+    borderVisible: false,
+  });
+
+  setupTimeScaleSync();
+  setupCrosshairSync();
+  setupAutoResize();
+}
+
+// ══════════════════════════════════════════════════════
+//  2. TIME SCALE SYNCHRONIZATION & LAZY-LOAD ENGINE
+// ══════════════════════════════════════════════════════
+let isSyncingRange = false;
+let isInitialLoadPending = false;
+
+const LAZY_LOAD_THRESHOLD = 15;
+const LAZY_ERROR_COOLDOWN_MS = 4000;
+
+const chartStore = {
+  spot: { candles: [], isLoadingOlder: false, hasMoreOlder: true, seq: 0, lastErrorAt: 0, isRestoring: false },
+  ce:   { candles: [], isLoadingOlder: false, hasMoreOlder: true, seq: 0, lastErrorAt: 0, isRestoring: false },
+  pe:   { candles: [], isLoadingOlder: false, hasMoreOlder: true, seq: 0, lastErrorAt: 0, isRestoring: false },
+};
+
+function getChartMeta(key) {
+  if (key === 'spot') return { key, chart: spotChart, series: spotSeries, state: chartStore.spot, olderPillId: 'spot-older-loading' };
+  if (key === 'ce')   return { key, chart: ceChart,   series: ceSeries,   state: chartStore.ce,   olderPillId: 'ce-older-loading' };
+  return                     { key, chart: peChart,   series: peSeries,   state: chartStore.pe,   olderPillId: 'pe-older-loading' };
+}
+
+function showOlderLoading(key, show) {
+  const meta = getChartMeta(key);
+  const el = document.getElementById(meta.olderPillId);
+  if (el) el.style.display = show ? 'block' : 'none';
+}
+
+function findCandleIdxAtOrBefore(candles, targetTime) {
+  let lo = 0;
+  let hi = candles.length - 1;
+  let ans = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (candles[mid].time <= targetTime) {
+      ans = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return ans;
+}
+
+function mapLogicalRangeByTime(srcCandles, tgtCandles, srcRange) {
+  if (!srcCandles || !srcCandles.length || !tgtCandles || !tgtCandles.length) {
+    return srcRange;
+  }
+  const srcLen = srcCandles.length;
+  const tgtLen = tgtCandles.length;
+  if (
+    srcLen === tgtLen &&
+    srcCandles[0].time === tgtCandles[0].time &&
+    srcCandles[srcLen - 1].time === tgtCandles[tgtLen - 1].time
+  ) {
+    return srcRange;
+  }
+
+  const refIdx = Math.max(0, Math.min(srcLen - 1, Math.round(srcRange.from)));
+  const refTime = srcCandles[refIdx].time;
+
+  let shift = 0;
+  if (refTime < tgtCandles[0].time) {
+    const srcIdxOfTgtFirst = findCandleIdxAtOrBefore(srcCandles, tgtCandles[0].time);
+    shift = -srcIdxOfTgtFirst;
+  } else if (refTime > tgtCandles[tgtLen - 1].time) {
+    const srcIdxOfTgtLast = findCandleIdxAtOrBefore(srcCandles, tgtCandles[tgtLen - 1].time);
+    shift = (tgtLen - 1) - srcIdxOfTgtLast;
+  } else {
+    const tgtIdx = findCandleIdxAtOrBefore(tgtCandles, refTime);
+    shift = tgtIdx - refIdx;
+  }
+  return { from: srcRange.from + shift, to: srcRange.to + shift };
+}
+
+function syncChartToSpot(key) {
+  if (!isTimeSyncActive || key === 'spot' || !spotChart) return;
+  const srcState = chartStore.spot;
+  const tgtMeta = getChartMeta(key);
+  if (!tgtMeta.chart || !srcState.candles.length || !tgtMeta.state.candles.length) return;
+
+  const spotRange = spotChart.timeScale().getVisibleLogicalRange();
+  if (!spotRange) return;
+
+  const mapped = mapLogicalRangeByTime(srcState.candles, tgtMeta.state.candles, spotRange);
+  isSyncingRange = true;
+  tgtMeta.state.isRestoring = true;
+  try {
+    tgtMeta.chart.timeScale().setVisibleLogicalRange(mapped);
+  } catch(e) {}
+  finally {
+    setTimeout(() => {
+      tgtMeta.state.isRestoring = false;
+      isSyncingRange = false;
+      if (mapped.from <= LAZY_LOAD_THRESHOLD) {
+        maybeLoadOlderForChart(key);
+      }
+    }, 30);
+  }
+}
+
+function setupTimeScaleSync() {
+  const keys = ['spot', 'ce', 'pe'];
+
+  keys.forEach(srcKey => {
+    const srcMeta = getChartMeta(srcKey);
+    if (!srcMeta.chart) return;
+
+    srcMeta.chart.timeScale().subscribeVisibleLogicalRangeChange(range => {
+      if (!range) return;
+
+      // 1. Sync visible range across peer charts first so their own ranges reflect the new position
+      if (isTimeSyncActive && !isSyncingRange && !srcMeta.state.isRestoring) {
+        isSyncingRange = true;
+        try {
+          keys.forEach(tgtKey => {
+            if (tgtKey === srcKey) return;
+            const tgtMeta = getChartMeta(tgtKey);
+            if (!tgtMeta.chart || tgtMeta.state.isRestoring) return;
+            const mapped = mapLogicalRangeByTime(srcMeta.state.candles, tgtMeta.state.candles, range);
+            tgtMeta.chart.timeScale().setVisibleLogicalRange(mapped);
+          });
+        } catch(e) {}
+        finally {
+          setTimeout(() => { isSyncingRange = false; }, 30);
+        }
+      }
+
+      // 2. Trigger backward lazy loading when any visible chart reaches near left edge
+      if (!isInitialLoadPending && !srcMeta.state.isRestoring && range.from <= LAZY_LOAD_THRESHOLD) {
+        maybeLoadOlderForChart(srcKey);
+        if (isTimeSyncActive) {
+          keys.forEach(k => {
+            if (k !== srcKey) maybeLoadOlderForChart(k);
+          });
+        }
+      }
+    });
+  });
+}
+
+function maybeLoadOlderForChart(key) {
+  if (isInitialLoadPending) return;
+  const meta = getChartMeta(key);
+  const st = meta.state;
+  if (!meta.chart || !meta.series || !st) return;
+  if (st.isLoadingOlder || !st.hasMoreOlder || st.isRestoring) return;
+  if (!st.candles || st.candles.length === 0) return;
+  if (st.lastErrorAt && (Date.now() - st.lastErrorAt) < LAZY_ERROR_COOLDOWN_MS) return;
+
+  const range = meta.chart.timeScale().getVisibleLogicalRange();
+  if (!range || range.from > LAZY_LOAD_THRESHOLD) return;
+
+  loadOlderCandles(key);
+}
+
+async function loadOlderCandles(key) {
+  const meta = getChartMeta(key);
+  const st = meta.state;
+  const firstBar = st.candles[0];
+  if (!firstBar || !firstBar.time) return;
+
+  const beforeUtcSec = firstBar.time - IST_OFFSET;
+  if (beforeUtcSec <= 0) return;
+
+  const mySeq = st.seq;
+  st.isLoadingOlder = true;
+  showOlderLoading(key, true);
+
+  try {
+    let url = '';
+    if (key === 'spot') {
+      url = `/api/candle/?symbol=${encodeURIComponent(symbol)}&unit=${encodeURIComponent(unit)}&interval=${interval}&before=${beforeUtcSec}&reversal=0`;
+    } else {
+      const optType = key.toUpperCase();
+      const targetStrike = (key === 'ce') ? ceStrike : peStrike;
+      url = `/api/option-candle/?symbol=${encodeURIComponent(symbol)}&strike=${encodeURIComponent(targetStrike)}&opt_type=${optType}&interval=${interval}&unit=${encodeURIComponent(unit)}&expiry=${encodeURIComponent(expiry)}&before=${beforeUtcSec}`;
+    }
+
+    const res = await fetch(url);
+    const d = await res.json().catch(() => ({}));
+    if (mySeq !== st.seq) return; // Dataset was reset (symbol/interval/strike/expiry changed)
+
+    if (!res.ok || (d && d.error && (!d.candles || d.candles.length === 0))) {
+      st.lastErrorAt = Date.now();
+      return;
+    }
+
+    const rawCandles = (d && Array.isArray(d.candles)) ? d.candles : [];
+    const olderCandles = parseCandles(rawCandles).filter(c => c.time < firstBar.time);
+
+    if (olderCandles.length === 0) {
+      st.hasMoreOlder = false;
+      return;
+    }
+
+    const addedDelta = prependCandlesWithoutJump(key, olderCandles, mySeq);
+    if (addedDelta <= 0 || d.has_more === false) {
+      st.hasMoreOlder = false;
+    }
+  } catch (e) {
+    if (mySeq === st.seq) {
+      st.lastErrorAt = Date.now();
+    }
+    console.warn(`Lazy load (${key}) error:`, e);
+  } finally {
+    if (mySeq === st.seq) {
+      st.isLoadingOlder = false;
+    }
+    showOlderLoading(key, false);
+  }
+}
+
+function prependCandlesWithoutJump(key, olderCandles, expectedSeq) {
+  const meta = getChartMeta(key);
+  const st = meta.state;
+  if (!meta.chart || !meta.series || expectedSeq !== st.seq) return 0;
+
+  const existing = st.candles;
+  if (!existing || existing.length === 0) return 0;
+
+  // Capture live logical range right before mutating series data
+  const curRange = meta.chart.timeScale().getVisibleLogicalRange();
+
+  const mergedMap = new Map();
+  for (const c of olderCandles) {
+    mergedMap.set(c.time, c);
+  }
+  for (const c of existing) {
+    // Existing bars (including latest live ticks) always win on collision
+    mergedMap.set(c.time, c);
+  }
+
+  const merged = Array.from(mergedMap.values()).sort((a, b) => a.time - b.time);
+  const deltaTotal = merged.length - existing.length;
+  if (deltaTotal <= 0) return 0;
+
+  // Compute exact index shift using a concrete visible/boundary anchor bar
+  const anchorIdx = curRange
+    ? Math.max(0, Math.min(existing.length - 1, Math.round(curRange.from)))
+    : 0;
+  const anchorTime = existing[anchorIdx].time;
+  const newAnchorIdx = merged.findIndex(c => c.time === anchorTime);
+  const shift = (newAnchorIdx >= 0) ? (newAnchorIdx - anchorIdx) : deltaTotal;
+
+  isSyncingRange = true;
+  st.isRestoring = true;
+  try {
+    meta.series.setData(merged);
+    meta.series._dataMap = new Map(merged.map(c => [c.time, c]));
+    st.candles = merged;
+
+    if (curRange) {
+      meta.chart.timeScale().setVisibleLogicalRange({
+        from: curRange.from + shift,
+        to: curRange.to + shift,
+      });
+    }
+  } finally {
+    setTimeout(() => {
+      st.isRestoring = false;
+      isSyncingRange = false;
+      if (expectedSeq === st.seq && st.hasMoreOlder) {
+        const postRange = meta.chart.timeScale().getVisibleLogicalRange();
+        if (postRange && postRange.from <= 5) {
+          maybeLoadOlderForChart(key);
+        }
+      }
+    }, 40);
+  }
+
+  return deltaTotal;
+}
+
+// ══════════════════════════════════════════════════════
+//  3. CROSSHAIR & UNIFIED HUD / LEGENDS SYNC
+// ══════════════════════════════════════════════════════
+function setupCrosshairSync() {
+  const list = [
+    { key: 'spot', chart: spotChart, series: spotSeries, legendId: 'spot-legend', title: 'SPOT' },
+    { key: 'ce',   chart: ceChart,   series: ceSeries,   legendId: 'ce-legend',   title: 'CE' },
+    { key: 'pe',   chart: peChart,   series: peSeries,   legendId: 'pe-legend',   title: 'PE' }
+  ];
+
+  list.forEach(item => {
+    item.chart.subscribeCrosshairMove(param => {
+      if (!param || !param.time) {
+        clearHudAndLegends();
+        return;
+      }
+
+      const activeTime = param.time;
+
+      list.forEach(tgt => {
+        let bar = param.seriesData ? param.seriesData.get(tgt.series) : null;
+        if (!bar && tgt.series && tgt.series._dataMap) {
+          bar = tgt.series._dataMap.get(activeTime);
+          if (!bar) {
+            let minDiff = interval * 60;
+            for (const [t, b] of tgt.series._dataMap) {
+              const diff = Math.abs(t - activeTime);
+              if (diff <= minDiff) {
+                minDiff = diff;
+                bar = b;
+              }
+            }
+          }
+        }
+        const curStrike = (tgt.key === 'ce') ? ceStrike : (tgt.key === 'pe' ? peStrike : '');
+        updatePanelLegend(tgt.legendId, `${tgt.title} ${curStrike}`.trim(), bar);
+      });
+    });
+  });
+}
+
+function updatePanelLegend(legendId, title, bar) {
+  const el = document.getElementById(legendId);
+  if (!el) return;
+  if (!bar) {
+    el.innerHTML = `<span style="font-weight:700;">${title}</span> <span class="lg-o">O:— H:— L:— C:—</span>`;
+    return;
+  }
+  const isUp = bar.close >= bar.open;
+  const col = isUp ? 'var(--green)' : 'var(--red)';
+  el.innerHTML = `
+    <span style="font-weight:700; color:${col};">${title}</span>
+    <span class="lg-o">O:</span><span class="lg-v">${(+bar.open).toFixed(2)}</span>
+    <span class="lg-o">H:</span><span class="lg-v">${(+bar.high).toFixed(2)}</span>
+    <span class="lg-o">L:</span><span class="lg-v">${(+bar.low).toFixed(2)}</span>
+    <span class="lg-o">C:</span><span class="lg-v" style="color:${col};">${(+bar.close).toFixed(2)}</span>
+  `;
+}
+
+function clearHudAndLegends() {
+  if (spotCurrentBar) updatePanelLegend('spot-legend', 'SPOT', spotCurrentBar);
+  if (ceCurrentBar)   updatePanelLegend('ce-legend', `CE ${ceStrike}`, ceCurrentBar);
+  if (peCurrentBar)   updatePanelLegend('pe-legend', `PE ${peStrike}`, peCurrentBar);
+}
+
+// ══════════════════════════════════════════════════════
+//  4. DATA FETCHING
+// ══════════════════════════════════════════════════════
+let loadSequence = 0;
+
+async function loadAllChartsData() {
+  loadSequence++;
+  const curSeq = loadSequence;
+  isInitialLoadPending = true;
+
+  // Reset spot lazy-load state for fresh load
+  chartStore.spot.seq++;
+  chartStore.spot.candles = [];
+  chartStore.spot.hasMoreOlder = true;
+  chartStore.spot.isLoadingOlder = false;
+  chartStore.spot.lastErrorAt = 0;
+  showOlderLoading('spot', false);
+
+  showLoading('spot', true);
+  showLoading('ce', true);
+  showLoading('pe', true);
+
+  try {
+    // 1. Fetch Spot Candles
+    const spotUrl = `/api/candle/?symbol=${encodeURIComponent(symbol)}&unit=${unit}&interval=${interval}&from_date={{ from_date }}&to_date={{ to_date }}`;
+    const spotRes = await fetch(spotUrl);
+    const spotData = await spotRes.json().catch(() => ({}));
+    if (spotRes.ok && spotData && !spotData.error) {
+      if (curSeq === loadSequence && spotData) {
+        if (spotData.candles && spotData.candles.length > 0) {
+          const candles = parseCandles(spotData.candles);
+          chartStore.spot.candles = candles;
+          spotSeries.setData(candles);
+          spotSeries._dataMap = new Map(candles.map(c => [c.time, c]));
+          spotCurrentBar = candles[candles.length - 1];
+          updateSpotPriceBadge(spotCurrentBar.close, spotData.change, spotData.pChange);
+          updatePanelLegend('spot-legend', 'SPOT', spotCurrentBar);
+          if (spotData.reversal_lines && spotData.reversal_lines.length > 0) {
+            lastSpotReversals = spotData.reversal_lines;
+            renderSpotReversals(spotData.reversal_lines);
+          }
+        } else if (spotData.pre_market || spotData.market_opening) {
+          chartStore.spot.candles = [];
+          chartStore.spot.hasMoreOlder = false;
+          spotSeries.setData([]);
+          spotSeries._dataMap = new Map();
+          spotCurrentBar = null;
+          const el = document.getElementById('spot-legend');
+          const msg = spotData.market_opening ? '⚡ बाज़ार खुला (09:15 AM लाइव टिक चालू)' : '⏱ Pre-Market (09:15 AM पर लाइव शुरू)';
+          if (el) el.innerHTML = `<span style="font-weight:700;">SPOT</span> <span class="lg-o">${msg}</span>`;
+          if (spotData.spot_price) updateSpotPriceBadge(spotData.spot_price, 0, 0);
+        }
+      }
+    } else {
+      const errMsg = (spotData && spotData.error) || 'Failed to fetch spot candles';
+      console.warn("Spot API error:", errMsg);
+      const el = document.getElementById('spot-legend');
+      if (el) el.innerHTML = `<span style="font-weight:700;">SPOT</span> <span class="lg-o" style="color:#ef5350;">❌ ${errMsg} <button onclick="loadAllChartsData()" style="padding:1px 6px;font-size:10px;background:#ff9800;color:#000;border:none;border-radius:3px;cursor:pointer;font-weight:bold;">↻ Retry</button></span>`;
+    }
+    showLoading('spot', false);
+
+    // 2. Fetch Spot Overlays
+    loadSpotOverlays();
+
+    // 3. Fetch CE & PE Option Candles
+    await Promise.allSettled([
+      loadOptionData('CE', ceStrike),
+      loadOptionData('PE', peStrike)
+    ]);
+
+    // 4. Calculate Auto Reversal Levels
+    calcAutoReversal('CE');
+    calcAutoReversal('PE');
+
+    // 5. Fit Zoom on all charts
+    resetAllChartsZoom();
+
+  } catch(e) {
+    console.error("Error in loadAllChartsData:", e);
+  } finally {
+    showLoading('spot', false);
+    showLoading('ce', false);
+    showLoading('pe', false);
+    setTimeout(() => { isInitialLoadPending = false; }, 120);
+  }
+}
+
+function parseCandles(arr) {
+  const seen = new Set();
+  return arr.map(c => ({
+    time: toTs(c.time || c.date || c[0]),
+    open: parseFloat(c.open !== undefined ? c.open : c[1]),
+    high: parseFloat(c.high !== undefined ? c.high : c[2]),
+    low:  parseFloat(c.low  !== undefined ? c.low  : c[3]),
+    close: parseFloat(c.close !== undefined ? c.close : c[4])
+  }))
+  .filter(c => {
+    if (!c.time || c.time <= 0 || isNaN(c.open) || seen.has(c.time)) return false;
+    seen.add(c.time);
+    return true;
+  })
+  .sort((a, b) => a.time - b.time);
+}
+
+// ── Fetch Option Candles (CE or PE) ──
+async function loadOptionData(optType, targetStrike, options = {}) {
+  const isCe = (optType === 'CE');
+  const key = optType.toLowerCase();
+  const st = chartStore[key];
+  const mySeq = ++st.seq;
+  st.candles = [];
+  st.hasMoreOlder = true;
+  st.isLoadingOlder = false;
+  st.lastErrorAt = 0;
+  showOlderLoading(key, false);
+
+  const srcId = isCe ? 'ce-src' : 'pe-src';
+  showLoading(key, true);
+  markSrc(srcId, 'लोड...');
+
+  try {
+    const url = `/api/option-candle/?symbol=${encodeURIComponent(symbol)}&strike=${encodeURIComponent(targetStrike)}&opt_type=${optType}&interval=${interval}&unit=${encodeURIComponent(unit)}&expiry=${encodeURIComponent(expiry)}&from_date={{ from_date }}&to_date={{ to_date }}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const d = await res.json();
+    if (mySeq !== st.seq) return;
+
+    if (d && d.candles && d.candles.length > 0) {
+      const candles = parseCandles(d.candles);
+      const series = isCe ? ceSeries : peSeries;
+      st.candles = candles;
+      series.setData(candles);
+      series._dataMap = new Map(candles.map(c => [c.time, c]));
+
+      const lastBar = candles[candles.length - 1];
+      if (isCe) {
+        ceCurrentBar = lastBar;
+        updateOptionBadge('CE', lastBar.close);
+        updatePanelLegend('ce-legend', `CE ${ceStrike}`, lastBar);
+      } else {
+        peCurrentBar = lastBar;
+        updateOptionBadge('PE', lastBar.close);
+        updatePanelLegend('pe-legend', `PE ${peStrike}`, lastBar);
+      }
+      markSrc(srcId, d.source || 'upstox');
+      if (options.syncToSpot) {
+        syncChartToSpot(key);
+      }
+    } else {
+      if (d && (d.source === 'pre_market' || d.source === 'market_opening')) {
+        const series = isCe ? ceSeries : peSeries;
+        st.candles = [];
+        st.hasMoreOlder = false;
+        series.setData([]);
+        series._dataMap = new Map();
+        if (isCe) ceCurrentBar = null; else peCurrentBar = null;
+        markSrc(srcId, d.source);
+        const legendId = isCe ? 'ce-legend' : 'pe-legend';
+        const title = isCe ? `CE ${ceStrike}` : `PE ${peStrike}`;
+        const el = document.getElementById(legendId);
+        const msg = (d.source === 'market_opening') ? '⚡ बाज़ार खुला (09:15 AM लाइव टिक चालू)' : '⏱ Pre-Market (09:15 AM पर लाइव शुरू)';
+        if (el) el.innerHTML = `<span style="font-weight:700;">${title}</span> <span class="lg-o">${msg}</span>`;
+      } else {
+        markSrc(srcId, 'error');
+      }
+    }
+  } catch(e) {
+    console.warn(`${optType} load error:`, e);
+    markSrc(srcId, 'error');
+  } finally {
+    showLoading(key, false);
+  }
+}
+
+function updateSpotPriceBadge(price, change, pChange) {
+  if (!price || isNaN(price)) return;
+  const badge = document.getElementById('spot-price-badge');
+  const chgBadge = document.getElementById('spot-change-badge');
+
+  badge.textContent = price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  if (change !== undefined && pChange !== undefined && pChange !== 0) {
+    const isUp = change >= 0;
+    chgBadge.style.color = isUp ? 'var(--green)' : 'var(--red)';
+    chgBadge.textContent = `${isUp ? '+' : ''}${(+change).toFixed(2)} (${isUp ? '+' : ''}${(+pChange).toFixed(2)}%)`;
+  }
+}
+
+function updateOptionBadge(optType, price) {
+  if (!price || isNaN(price)) return;
+  const isCe = (optType === 'CE');
+  const el = document.getElementById(isCe ? 'ce-ltp-badge' : 'pe-ltp-badge');
+  if (el) {
+    const oldVal = parseFloat(el.textContent) || 0;
+    el.textContent = price.toFixed(2);
+    if (oldVal > 0 && Math.abs(price - oldVal) >= 0.01) {
+      el.style.transition = 'color 0.15s ease';
+      el.style.color = (price >= oldVal) ? '#3fb950' : '#f85149';
+      setTimeout(() => {
+        el.style.color = isCe ? '#f85149' : '#3fb950';
+      }, 500);
+    }
+  }
+}
+
+// ══════════════════════════════════════════════════════
+//  5. STRIKE & EXPIRY HANDLERS
+// ══════════════════════════════════════════════════════
+function onCeStrikeChange(val) {
+  const newStrike = parseFloat(val);
+  if (!newStrike || isNaN(newStrike)) return;
+  ceStrike = newStrike;
+
+  if (isStrikeSyncActive) {
+    peStrike = newStrike;
+    const peSel = document.getElementById('pe-strike-select');
+    if (peSel) peSel.value = newStrike;
+    loadOptionData('PE', peStrike, { syncToSpot: true });
+    calcAutoReversal('PE');
+  }
+
+  loadOptionData('CE', ceStrike, { syncToSpot: true });
+  calcAutoReversal('CE');
+  pullFastOptionTicks();
+}
+
+function onPeStrikeChange(val) {
+  const newStrike = parseFloat(val);
+  if (!newStrike || isNaN(newStrike)) return;
+  peStrike = newStrike;
+
+  if (isStrikeSyncActive) {
+    ceStrike = newStrike;
+    const ceSel = document.getElementById('ce-strike-select');
+    if (ceSel) ceSel.value = newStrike;
+    loadOptionData('CE', ceStrike, { syncToSpot: true });
+    calcAutoReversal('CE');
+  }
+
+  loadOptionData('PE', peStrike, { syncToSpot: true });
+  calcAutoReversal('PE');
+  pullFastOptionTicks();
+}
+
+function onCeRevChange(val) {
+  ceRevStrike = parseFloat(val) || ceRevStrike;
+  calcAutoReversal('CE');
+}
+
+function onPeRevChange(val) {
+  peRevStrike = parseFloat(val) || peRevStrike;
+  calcAutoReversal('PE');
+}
+
+function onExpiryChange(newExp) {
+  expiry = newExp;
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('expiry', newExp);
+    window.history.replaceState({}, '', url.toString());
+  } catch(e) {}
+  loadOptionData('CE', ceStrike, { syncToSpot: true });
+  loadOptionData('PE', peStrike, { syncToSpot: true });
+  calcAutoReversal('CE');
+  calcAutoReversal('PE');
+}
+
+function changeSymbol(newSym) {
+  if (newSym === symbol) return;
+  const url = new URL(window.location.href);
+  url.searchParams.set('symbol', newSym);
+  url.searchParams.delete('strike');
+  url.searchParams.delete('ce_strike');
+  url.searchParams.delete('pe_strike');
+  url.searchParams.delete('ce_rev_strike');
+  url.searchParams.delete('pe_rev_strike');
+  url.searchParams.delete('expiry');
+  window.location.href = url.toString();
+}
+
+function changeInterval(newIntv) {
+  if (newIntv === interval) return;
+  interval = newIntv;
+  ['1','3','5','15'].forEach(i => {
+    const btn = document.getElementById(`tf-${i}`);
+    if (btn) btn.classList.toggle('active', parseInt(i) === newIntv);
+  });
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('interval', newIntv);
+    window.history.replaceState({}, '', url.toString());
+  } catch(e) {}
+  loadAllChartsData();
+}
+
+// ══════════════════════════════════════════════════════
+//  6. AUTO LTP REVERSAL LEVELS & PRICE LINES
+// ══════════════════════════════════════════════════════
+async function calcAutoReversal(optType) {
+  const isCe = (optType === 'CE');
+  const contractStrike = isCe ? ceStrike : peStrike;
+  const revStrike      = isCe ? ceRevStrike : peRevStrike;
+
+  try {
+    const url = `/api/auto-ltp-reversal/?symbol=${encodeURIComponent(symbol)}&opt_type=${optType}&strike=${revStrike}&base_strike=${contractStrike}`;
+    const res = await fetch(url);
+    if (!res.ok) return;
+    const d = await res.json();
+    if (d.status === 'ok') {
+      const sl  = parseFloat(d.sl_ltp)  || 0;
+      const tgt = parseFloat(d.tgt_ltp) || 0;
+      const est = parseFloat(d.estimated_ltp) || 0;
+
+      if (isCe) {
+        ceLevelsData = { sl, tgt, est };
+        redrawOptionPriceLines('CE');
+      } else {
+        peLevelsData = { sl, tgt, est };
+        redrawOptionPriceLines('PE');
+      }
+    }
+  } catch(e) {
+    console.warn(`Error in calcAutoReversal (${optType}):`, e);
+  }
+}
+
+function redrawOptionPriceLines(optType) {
+  const isCe = (optType === 'CE');
+  const series = isCe ? ceSeries : peSeries;
+  let lines = isCe ? cePriceLines : pePriceLines;
+  const data = isCe ? ceLevelsData : peLevelsData;
+
+  if (!series) return;
+
+  if (lines.sl)  { try { series.removePriceLine(lines.sl); } catch(e){} }
+  if (lines.tgt) { try { series.removePriceLine(lines.tgt); } catch(e){} }
+  if (lines.est) { try { series.removePriceLine(lines.est); } catch(e){} }
+  lines.sl = lines.tgt = lines.est = null;
+
+  if (!isLevelsVisible) return;
+
+  if (data.sl > 0) {
+    lines.sl = series.createPriceLine({
+      price: data.sl, color: '#f85149', lineWidth: 2,
+      lineStyle: LightweightCharts.LineStyle.Solid,
+      axisLabelVisible: true, title: 'SL',
+    });
+  }
+  if (data.tgt > 0) {
+    lines.tgt = series.createPriceLine({
+      price: data.tgt, color: '#3fb950', lineWidth: 2,
+      lineStyle: LightweightCharts.LineStyle.Solid,
+      axisLabelVisible: true, title: 'Target',
+    });
+  }
+  if (data.est > 0) {
+    lines.est = series.createPriceLine({
+      price: data.est, color: '#58a6ff', lineWidth: 2,
+      lineStyle: LightweightCharts.LineStyle.Solid,
+      axisLabelVisible: true, title: 'Est',
+    });
+  }
+}
+
+// ══════════════════════════════════════════════════════
+//  7. SPOT OVERLAYS
+// ══════════════════════════════════════════════════════
+async function loadSpotOverlays() {
+  try {
+    const rUrl = `/api/reversal-lines/?symbol=${encodeURIComponent(symbol)}&from_date={{ from_date }}&to_date={{ to_date }}`;
+    const rRes = await fetch(rUrl);
+    if (rRes.ok) {
+      const rData = await rRes.json();
+      const lines = rData.reversal_lines || rData.reversals || [];
+      lastSpotReversals = lines;
+      renderSpotReversals(lines);
+    }
+
+    const lUrl = `/api/get-ltp-levels/?symbol=${encodeURIComponent(symbol)}&limit=1&today_only=0`;
+    const lRes = await fetch(lUrl);
+    if (lRes.ok) {
+      const lData = await lRes.json();
+      if (lData && lData.rows && lData.rows.length > 0) {
+        lastSpotWeeklyRow = lData.rows[0];
+        renderSpotWeeklyRange(lastSpotWeeklyRow);
+      }
+    }
+  } catch(e) {
+    console.warn("loadSpotOverlays error:", e);
+  }
+}
+
+function renderSpotReversals(reversals) {
+  if (!spotSeries) return;
+  // 1. Remove old price lines cleanly
+  if (spotReversalPriceLines && spotReversalPriceLines.length) {
+    spotReversalPriceLines.forEach(pl => {
+      try { spotSeries.removePriceLine(pl); } catch(e){}
+    });
+  }
+  spotReversalPriceLines = [];
+
+  // 2. Remove old line series if any were previously attached
+  if (spotReversalSeries && spotReversalSeries.length) {
+    spotReversalSeries.forEach(s => {
+      try { spotChart.removeSeries(s); } catch(e){}
+    });
+  }
+  spotReversalSeries = [];
+
+  if (!isReversalVisible || !reversals || !reversals.length) return;
+
+  const valid = reversals.filter(r => r && parseFloat(r.price) > 0);
+  valid.forEach(rev => {
+    try {
+      const p = parseFloat(rev.price);
+      const isCE = rev.type === 'CE' || (rev.label && rev.label.includes('CE'));
+      const isR  = rev.type === 'R'  || (rev.label && rev.label.startsWith('R'));
+      const color = rev.color || (isCE || isR ? '#f85149' : '#3fb950');
+      const pl = spotSeries.createPriceLine({
+        price: p,
+        color: color,
+        lineWidth: rev.width || 1,
+        lineStyle: (rev.dash === 2) ? LightweightCharts.LineStyle.Dashed : (rev.dash === 1 ? LightweightCharts.LineStyle.Dotted : LightweightCharts.LineStyle.Solid),
+        axisLabelVisible: true,
+        title: rev.label || (rev.type ? `${rev.type} ${rev.strike || ''}` : ''),
+      });
+      spotReversalPriceLines.push(pl);
+    } catch(e) {
+      console.warn("Reversal line draw error:", e);
+    }
+  });
+}
+
+function renderSpotWeeklyRange(row) {
+  if (!spotSeries) return;
+  if (spotWeeklySeries && spotWeeklySeries.length) {
+    spotWeeklySeries.forEach(pl => {
+      try { spotSeries.removePriceLine(pl); } catch(e){}
+    });
+  }
+  spotWeeklySeries = [];
+
+  if (!isWeeklyRangeVisible || !row) return;
+
+  const pairs = [
+    { key: 'r1', label: 'R1', col: '#e040fb' },
+    { key: 's1', label: 'S1', col: '#e040fb' },
+    { key: 'r2', label: 'R2', col: '#00bcd4' },
+    { key: 's2', label: 'S2', col: '#00bcd4' },
+  ];
+
+  pairs.forEach(p => {
+    const val = parseFloat(row[p.key]);
+    if (val && val > 0) {
+      try {
+        const pl = spotSeries.createPriceLine({
+          price: val,
+          color: p.col,
+          lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: p.label,
+        });
+        spotWeeklySeries.push(pl);
+      } catch(e){}
+    }
+  });
+}
+
+// ══════════════════════════════════════════════════════
+//  8. REAL-TIME TICK ENGINE
+// ══════════════════════════════════════════════════════
+let liveSocket = null;
+let liveTickTimer = null;
+let liveClockTimer = null;
+
+function setupLiveEngines() {
+  updateLiveClock();
+  liveClockTimer = setInterval(updateLiveClock, 1000);
+  connectSpotWebSocket();
+  pullFastOptionTicks();
+  liveTickTimer = setInterval(pullFastOptionTicks, 1500);
+  setInterval(updateCandleCountdown, 1000);
+  // Auto Reversal Levels: Refresh every 30s in background
+  setInterval(() => {
+    calcAutoReversal('CE');
+    calcAutoReversal('PE');
+  }, 30000);
+
+  // 🟢 09:16:05 AM पर जब Upstox API से पहली आधिकारिक कैंडल आ जाए, तो ऑटो-सिंक करें
+  let openingSyncDone = false;
+  setInterval(() => {
+    const nowSec = Math.floor(Date.now() / 1000) + IST_OFFSET;
+    const timeOfDay = nowSec % 86400; // seconds from midnight IST
+    if (!openingSyncDone && timeOfDay >= 33365 && timeOfDay <= 33600) { // 09:16:05 to 09:20:00 AM
+      openingSyncDone = true;
+      loadAllChartsData();
+    }
+  }, 5000);
+}
+
+function updateLiveClock() {
+  const now = new Date(Date.now() + (5.5 * 3600 * 1000));
+  const hh = String(now.getUTCHours()).padStart(2, '0');
+  const mm = String(now.getUTCMinutes()).padStart(2, '0');
+  const ss = String(now.getUTCSeconds()).padStart(2, '0');
+  const el = document.getElementById('live-clock-text');
+  if (el) el.textContent = `LIVE ${hh}:${mm}:${ss}`;
+}
+
+function updateCandleCountdown() {
+  const secInInterval = interval * 60;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const remaining = secInInterval - (nowSec % secInInterval);
+  const m = Math.floor(remaining / 60);
+  const s = remaining % 60;
+  const el = document.getElementById('candle-countdown');
+  if (el) el.textContent = `⏱ ${m}:${String(s).padStart(2,'0')}`;
+}
+
+function connectSpotWebSocket() {
+  const wsScheme = window.location.protocol === "https:" ? "wss" : "ws";
+  const wsUrl = `${wsScheme}://${window.location.host}/ws/options/`;
+
+  try {
+    liveSocket = new WebSocket(wsUrl);
+    liveSocket.onmessage = function(e) {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.symbol === symbol) {
+          if (data.spot_price) {
+            const spotPrice = parseFloat(data.spot_price);
+            updateLiveCandleBar('spot', spotPrice);
+            updateSpotPriceBadge(spotPrice, 0, 0);
+          }
+          if (data.message === 'SR_UPDATE') {
+            loadSpotOverlays();
+            pullFastOptionTicks();
+          }
+        }
+      } catch(err){}
+    };
+    liveSocket.onclose = function() {
+      setTimeout(connectSpotWebSocket, 3000);
+    };
+  } catch(e) {}
+}
+
+function cleanStatusStr(st) {
+  if (!st) return '';
+  return String(st).replace(/\s*\(?Case\s*\d+\)?/gi, '').trim();
+}
+
+// Fast Option Polling (every 1.5s) — Direct Fast API with zero DB bottleneck
+let isPollingFast = false;
+async function pullFastOptionTicks() {
+  if (isPollingFast) return;
+  isPollingFast = true;
+  try {
+    const url = `/api/fast-option-ltp/?symbol=${encodeURIComponent(symbol)}&ce_strike=${ceStrike}&pe_strike=${peStrike}&expiry=${encodeURIComponent(expiry)}`;
+    const res = await fetch(url);
+    if (res.ok) {
+      const d = await res.json();
+      if (d.status === 'ok') {
+        if (d.r_strike) {
+          const navR = document.getElementById('nav-r-val');
+          if (navR) navR.textContent = d.r_strike;
+        }
+        if (d.r_status) {
+          const navRStat = document.getElementById('nav-r-status');
+          const rTxt = cleanStatusStr(d.r_status);
+          if (navRStat) {
+            if (!rTxt.includes('%') && navRStat.textContent.includes('%') && (rTxt.includes('WTB') || rTxt.includes('WTT'))) {
+              // % पहले से मौजूद है, उसे न हटाएं
+            } else {
+              navRStat.textContent = `[${rTxt}]`;
+            }
+          }
+        }
+        if (d.s_strike) {
+          const navS = document.getElementById('nav-s-val');
+          if (navS) navS.textContent = d.s_strike;
+        }
+        if (d.s_status) {
+          const navSStat = document.getElementById('nav-s-status');
+          const sTxt = cleanStatusStr(d.s_status);
+          if (navSStat) {
+            if (!sTxt.includes('%') && navSStat.textContent.includes('%') && (sTxt.includes('WTB') || sTxt.includes('WTT'))) {
+              // % पहले से मौजूद है, उसे न हटाएं
+            } else {
+              navSStat.textContent = `[${sTxt}]`;
+            }
+          }
+        }
+        if (d.source && d.source !== 'none') {
+          markSrc('ce-src', d.source);
+          markSrc('pe-src', d.source);
+        }
+        if (d.ce_ltp > 0) {
+          updateLiveCandleBar('ce', d.ce_ltp);
+        }
+        if (d.pe_ltp > 0) {
+          updateLiveCandleBar('pe', d.pe_ltp);
+        }
+        if (d.spot > 0 && (!spotCurrentBar || spotCurrentBar.close <= 0)) {
+          updateLiveCandleBar('spot', d.spot);
+        }
+        if (d.strikes && d.strikes.length) {
+          updateStrikesDropdownIfChanged(d.strikes, d.atm_strike);
+        }
+      }
+    }
+  } catch(e) {
+    console.debug("Fast option poll error:", e);
+  } finally {
+    isPollingFast = false;
+  }
+}
+
+function updateStrikesDropdownIfChanged(newStrikes, atmStrike) {
+  if (!newStrikes || !newStrikes.length) return;
+  const ceSel = document.getElementById('ce-strike-select');
+  const peSel = document.getElementById('pe-strike-select');
+  if (!ceSel || !peSel) return;
+
+  const currentOpts = Array.from(ceSel.options).map(o => parseInt(o.value));
+  const isSame = (currentOpts.length === newStrikes.length) && currentOpts.every((v, i) => v === newStrikes[i]);
+  if (isSame) return;
+
+  const curCe = ceStrike;
+  const curPe = peStrike;
+  [ceSel, peSel].forEach((sel, idx) => {
+    const curVal = (idx === 0) ? curCe : curPe;
+    sel.innerHTML = '';
+    newStrikes.forEach(s => {
+      const opt = document.createElement('option');
+      opt.value = s;
+      opt.textContent = (s === atmStrike) ? `${s} (ATM)` : `${s}`;
+      if (s === Math.round(curVal)) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  });
+
+  const ceRevSel = document.getElementById('ce-rev-select');
+  const peRevSel = document.getElementById('pe-rev-select');
+  if (ceRevSel) {
+    const curRev = ceRevStrike;
+    ceRevSel.innerHTML = '';
+    newStrikes.forEach(s => {
+      const opt = document.createElement('option');
+      opt.value = s;
+      opt.textContent = (s === atmStrike) ? `${s} (ATM)` : `${s}`;
+      if (s === Math.round(curRev)) opt.selected = true;
+      ceRevSel.appendChild(opt);
+    });
+  }
+  if (peRevSel) {
+    const curRev = peRevStrike;
+    peRevSel.innerHTML = '';
+    newStrikes.forEach(s => {
+      const opt = document.createElement('option');
+      opt.value = s;
+      opt.textContent = (s === atmStrike) ? `${s} (ATM)` : `${s}`;
+      if (s === Math.round(curRev)) opt.selected = true;
+      peRevSel.appendChild(opt);
+    });
+  }
+}
+
+// ── Cross-window message listener (Parent dashboard updates live ticks instantly) ──
+window.addEventListener('message', e => {
+  if (!e.data) return;
+  if (e.data.type === 'LTP_ALL_TICKS' && e.data.strikeMap) {
+    const sMap = e.data.strikeMap;
+    const targetCe = Math.round(ceStrike);
+    const targetPe = Math.round(peStrike);
+    if (sMap[targetCe]?.ce > 0) updateLiveCandleBar('ce', sMap[targetCe].ce);
+    if (sMap[targetPe]?.pe > 0) updateLiveCandleBar('pe', sMap[targetPe].pe);
+  } else if (e.data.type === 'LTP_LIVE_TICK') {
+    const rowS = Math.round(parseFloat(e.data.strike));
+    if (rowS === Math.round(ceStrike) && e.data.ce_ltp > 0) updateLiveCandleBar('ce', e.data.ce_ltp);
+    if (rowS === Math.round(peStrike) && e.data.pe_ltp > 0) updateLiveCandleBar('pe', e.data.pe_ltp);
+  }
+});
+
+function updateLiveCandleBar(chartKey, price) {
+  if (!price || price <= 0 || isNaN(price)) return;
+
+  let series = null, currentBar = null;
+  if (chartKey === 'spot') { series = spotSeries; currentBar = spotCurrentBar; }
+  else if (chartKey === 'ce') { series = ceSeries; currentBar = ceCurrentBar; }
+  else if (chartKey === 'pe') { series = peSeries; currentBar = peCurrentBar; }
+  if (!series) return;
+
+  const intervalSec = interval * 60;
+  const nowSec = Math.floor(Date.now() / 1000) + IST_OFFSET;
+  const timeOfDay = nowSec % 86400; // seconds from midnight IST
+  const dObj = new Date(nowSec * 1000);
+  const dayOfWeek = dObj.getUTCDay(); // 0: Sun, 6: Sat (UTC used since nowSec is shifted to IST)
+  const isWeekday = (dayOfWeek >= 1 && dayOfWeek <= 5);
+  const isMarketHours = isWeekday && (timeOfDay >= 33300 && timeOfDay <= 55800); // Mon-Fri 09:15 to 15:30 IST
+  const barTime = Math.floor(nowSec / intervalSec) * intervalSec;
+
+  let newBar = null;
+
+  if (!currentBar) {
+    newBar = {
+      time:  barTime,
+      open:  price,
+      high:  price,
+      low:   price,
+      close: price
+    };
+  } else if (barTime > currentBar.time) {
+    if (!isMarketHours) {
+      // Market closed: update latest close/high/low on existing bar
+      newBar = {
+        time:  currentBar.time,
+        open:  currentBar.open,
+        high:  Math.max(currentBar.high, price),
+        low:   Math.min(currentBar.low, price),
+        close: price
+      };
+    } else {
+      // New candle bar started
+      const prevClose = currentBar.close || price;
+      newBar = {
+        time:  barTime,
+        open:  prevClose,
+        high:  Math.max(prevClose, price),
+        low:   Math.min(prevClose, price),
+        close: price
+      };
+    }
+  } else {
+    // Running candle live update
+    newBar = {
+      time:  currentBar.time,
+      open:  currentBar.open,
+      high:  Math.max(currentBar.high, price),
+      low:   Math.min(currentBar.low, price),
+      close: price
+    };
+  }
+
+  // Update handles
+  if (chartKey === 'spot') spotCurrentBar = newBar;
+  else if (chartKey === 'ce') ceCurrentBar = newBar;
+  else if (chartKey === 'pe') peCurrentBar = newBar;
+
+  const st = chartStore[chartKey];
+  if (st && st.candles) {
+    const arr = st.candles;
+    const last = arr[arr.length - 1];
+    if (last && last.time === newBar.time) {
+      arr[arr.length - 1] = newBar;
+    } else if (!last || newBar.time > last.time) {
+      arr.push(newBar);
+    }
+  }
+
+  if (series._dataMap) {
+    series._dataMap.set(newBar.time, newBar);
+  }
+
+  try {
+    series.update(newBar);
+  } catch(e) {
+    console.debug(`Live candle update (${chartKey}):`, e);
+  }
+
+  // Update legend and badge immediately
+  if (chartKey === 'spot') {
+    updateSpotPriceBadge(price);
+    updatePanelLegend('spot-legend', 'SPOT', newBar);
+  } else if (chartKey === 'ce') {
+    updateOptionBadge('CE', price);
+    updatePanelLegend('ce-legend', `CE ${ceStrike}`, newBar);
+  } else if (chartKey === 'pe') {
+    updateOptionBadge('PE', price);
+    updatePanelLegend('pe-legend', `PE ${peStrike}`, newBar);
+  }
+}
+
+// ══════════════════════════════════════════════════════
+//  9. UI CONTROLS & RESIZERS
+// ══════════════════════════════════════════════════════
+function toggleTimeSync() {
+  isTimeSyncActive = !isTimeSyncActive;
+  const btn = document.getElementById('btn-sync-time');
+  btn.classList.toggle('on', isTimeSyncActive);
+  btn.classList.toggle('off', !isTimeSyncActive);
+  btn.textContent = isTimeSyncActive ? '🔗 Time Sync: ON' : '⛓️ Time Sync: OFF';
+}
+
+function toggleStrikeSync() {
+  isStrikeSyncActive = !isStrikeSyncActive;
+  const btn = document.getElementById('btn-sync-strikes');
+  btn.classList.toggle('on', isStrikeSyncActive);
+  btn.classList.toggle('off', !isStrikeSyncActive);
+  btn.textContent = isStrikeSyncActive ? '🔗 Strikes Sync: ON' : '🔓 Strikes: Independent';
+  if (isStrikeSyncActive) {
+    peStrike = ceStrike;
+    const peSel = document.getElementById('pe-strike-select');
+    if (peSel) peSel.value = ceStrike;
+    loadOptionData('PE', peStrike, { syncToSpot: true });
+    calcAutoReversal('PE');
+  }
+}
+
+function toggleLevelsVisibility() {
+  isLevelsVisible = !isLevelsVisible;
+  const btn = document.getElementById('btn-sync-levels');
+  btn.classList.toggle('on', isLevelsVisible);
+  btn.classList.toggle('off', !isLevelsVisible);
+  btn.textContent = isLevelsVisible ? '🎯 Levels: ON' : '🎯 Levels: OFF';
+  redrawOptionPriceLines('CE');
+  redrawOptionPriceLines('PE');
+}
+
+function applyLayout(mode) {
+  const ws = document.getElementById('workspace');
+  const btn = document.getElementById('btn-layout-toggle');
+  const topBox = document.getElementById('top-chart-box');
+  const bottomBox = document.getElementById('bottom-charts-box');
+  const cePanel = document.getElementById('ce-panel');
+  const pePanel = document.getElementById('pe-panel');
+  const vResizer = document.getElementById('v-resizer');
+  const hResizer = document.getElementById('h-resizer');
+
+  currentLayout = mode;
+  if (mode === 'columns') {
+    btn.textContent = '▥ Layout: 3 Columns';
+    ws.className = 'layout-columns';
+    vResizer.style.display = 'none';
+    hResizer.style.display = 'none';
+    bottomBox.style.display = 'none';
+    // Direct children in order: CE | SPOT | PE
+    ws.appendChild(cePanel);
+    ws.appendChild(topBox);
+    ws.appendChild(pePanel);
+    cePanel.style.flex = '1 1 0px';
+    topBox.style.flex = '1 1 0px';
+    pePanel.style.flex = '1 1 0px';
+  } else {
+    btn.textContent = '⊞ Layout: 16:9 Split';
+    ws.className = 'layout-split';
+    vResizer.style.display = 'block';
+    hResizer.style.display = 'block';
+    bottomBox.style.display = 'flex';
+    // Hierarchy: topBox, vResizer, bottomBox (with cePanel, hResizer, pePanel)
+    ws.appendChild(topBox);
+    ws.appendChild(vResizer);
+    ws.appendChild(bottomBox);
+    bottomBox.appendChild(cePanel);
+    bottomBox.appendChild(hResizer);
+    bottomBox.appendChild(pePanel);
+    topBox.style.flex = '52 1 0px';
+    bottomBox.style.flex = '48 1 0px';
+    cePanel.style.flex = '1 1 0px';
+    pePanel.style.flex = '1 1 0px';
+  }
+  setTimeout(resizeAllCharts, 60);
+}
+
+function toggleLayout() {
+  const newLayout = currentLayout === 'split' ? 'columns' : 'split';
+  applyLayout(newLayout);
+  try {
+    const u = new URL(window.location.href);
+    u.searchParams.set('layout', newLayout);
+    window.history.replaceState({}, '', u.toString());
+  } catch(e) {}
+  setTimeout(resetAllChartsZoom, 80);
+}
+
+function resetAllChartsZoom() {
+  isSyncingRange = true;
+  try {
+    if (spotChart) applyDefaultTimeScale(spotChart);
+    if (ceChart)   applyDefaultTimeScale(ceChart);
+    if (peChart)   applyDefaultTimeScale(peChart);
+  } finally {
+    setTimeout(() => { isSyncingRange = false; }, 60);
+  }
+}
+
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen();
+  } else {
+    document.exitFullscreen();
+  }
+}
+
+function toggleViewMenu(e) {
+  e.stopPropagation();
+  document.getElementById('view-dropdown').classList.toggle('open');
+}
+document.addEventListener('click', () => {
+  const vd = document.getElementById('view-dropdown');
+  if (vd) vd.classList.remove('open');
+});
+
+function toggleReversalOverlay() {
+  isReversalVisible = !isReversalVisible;
+  const item = document.getElementById('vd-reversals');
+  const pill = document.getElementById('vd-rev-pill');
+  if (item) item.classList.toggle('on', isReversalVisible);
+  if (pill) pill.textContent = isReversalVisible ? 'ON' : 'OFF';
+  if (lastSpotReversals && lastSpotReversals.length > 0) {
+    renderSpotReversals(lastSpotReversals);
+  } else {
+    loadSpotOverlays();
+  }
+}
+
+function toggleWeeklyRangeOverlay() {
+  isWeeklyRangeVisible = !isWeeklyRangeVisible;
+  const item = document.getElementById('vd-weekly');
+  const pill = document.getElementById('vd-wr-pill');
+  if (item) item.classList.toggle('on', isWeeklyRangeVisible);
+  if (pill) pill.textContent = isWeeklyRangeVisible ? 'ON' : 'OFF';
+  if (lastSpotWeeklyRow) {
+    renderSpotWeeklyRange(lastSpotWeeklyRow);
+  } else {
+    loadSpotOverlays();
+  }
+}
+
+function showLoading(key, show) {
+  const el = document.getElementById(`${key}-loading`);
+  if (el) el.style.display = show ? 'block' : 'none';
+}
+
+function setupResizers() {
+  const vResizer = document.getElementById('v-resizer');
+  const hResizer = document.getElementById('h-resizer');
+  const topBox   = document.getElementById('top-chart-box');
+  const cePanel  = document.getElementById('ce-panel');
+  const pePanel  = document.getElementById('pe-panel');
+  const workspace= document.getElementById('workspace');
+  const bottomBox= document.getElementById('bottom-charts-box');
+
+  let isVDragging = false;
+  let isHDragging = false;
+
+  vResizer.addEventListener('mousedown', (e) => {
+    if (currentLayout !== 'split') return;
+    isVDragging = true;
+    vResizer.classList.add('active');
+    document.body.style.cursor = 'row-resize';
+    e.preventDefault();
+  });
+
+  hResizer.addEventListener('mousedown', (e) => {
+    if (currentLayout !== 'split') return;
+    isHDragging = true;
+    hResizer.classList.add('active');
+    document.body.style.cursor = 'col-resize';
+    e.preventDefault();
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (isVDragging) {
+      const rect = workspace.getBoundingClientRect();
+      const topH = e.clientY - rect.top;
+      const totalH = rect.height;
+      const pct = Math.max(15, Math.min(85, (topH / totalH) * 100));
+      topBox.style.flex = `${pct} 1 0px`;
+      bottomBox.style.flex = `${100 - pct} 1 0px`;
+      resizeAllCharts();
+    }
+    if (isHDragging) {
+      const rect = bottomBox.getBoundingClientRect();
+      const leftW = e.clientX - rect.left;
+      const totalW = rect.width;
+      const pct = Math.max(15, Math.min(85, (leftW / totalW) * 100));
+      cePanel.style.flex = `${pct} 1 0px`;
+      pePanel.style.flex = `${100 - pct} 1 0px`;
+      resizeAllCharts();
+    }
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (isVDragging || isHDragging) {
+      isVDragging = false;
+      isHDragging = false;
+      vResizer.classList.remove('active');
+      hResizer.classList.remove('active');
+      document.body.style.cursor = 'default';
+      resizeAllCharts();
+    }
+  });
+}
+
+function resizeAllCharts() {
+  [
+    { id: 'spot-chart-wrap', chart: spotChart },
+    { id: 'ce-chart-wrap',   chart: ceChart },
+    { id: 'pe-chart-wrap',   chart: peChart }
+  ].forEach(({ id, chart }) => {
+    const el = document.getElementById(id);
+    if (el && chart) {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (w > 0 && h > 0) {
+        chart.applyOptions({ width: w, height: h });
+      }
+    }
+  });
+}
+
+function setupAutoResize() {
+  window.addEventListener('resize', resizeAllCharts);
+
+  // ResizeObserver on each canvas wrapper
+  [
+    { id: 'spot-chart-wrap', chart: spotChart },
+    { id: 'ce-chart-wrap',   chart: ceChart },
+    { id: 'pe-chart-wrap',   chart: peChart }
+  ].forEach(({ id, chart }) => {
+    const el = document.getElementById(id);
+    if (el && window.ResizeObserver) {
+      new ResizeObserver(entries => {
+        if (!entries.length) return;
+        const r = entries[0].contentRect;
+        if (r.width > 0 && r.height > 0 && chart) {
+          chart.applyOptions({ width: r.width, height: r.height });
+        }
+      }).observe(el);
+    }
+  });
+
+  setupResizers();
+}
+
+// ══════════════════════════════════════════════════════
+//  10. BOOTSTRAP
+// ══════════════════════════════════════════════════════
+window.addEventListener('DOMContentLoaded', () => {
+  applyLayout(currentLayout);
+  initAllCharts();
+  loadAllChartsData();
+  setupLiveEngines();
+  setTimeout(resizeAllCharts, 100);
+});
+</script>
+</body>
+</html>

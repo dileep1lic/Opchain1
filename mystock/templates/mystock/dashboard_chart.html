@@ -4,22 +4,119 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Dashboard Integrated Chart</title>
+  <!-- Google Fonts for High-DPI Crisp Rendering -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@500;600;700&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 
   <style>
-    :root { --bg: #0d1117; --surface: #161b22; --border: #30363d; --accent: #58a6ff; --green: #3fb950; --red: #f85149; --text: #e6edf3; --muted: #8b949e; --font: 'Inter', sans-serif; }
+    :root { --bg: #0d1117; --surface: #161b22; --border: #30363d; --accent: #58a6ff; --green: #3fb950; --red: #f85149; --text: #e6edf3; --muted: #8b949e; --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+      font-family: var(--font);
+    }
     
-    .controls-bar { flex-shrink: 0; display: flex; justify-content: space-between; align-items: center; padding: 8px 15px; background: var(--surface); border-bottom: 1px solid var(--border); }
-    .symbol-title { font-weight: bold; color: var(--accent); font-size: 15px; }
-    .controls-right { display: flex; gap: 8px; align-items: center; }
+    .controls-bar {
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 6px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .controls-top-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .controls-badges-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      white-space: nowrap;
+      scrollbar-width: none;
+    }
+    .controls-badges-row::-webkit-scrollbar { display: none; }
+
+    .symbol-title { font-weight: bold; color: var(--accent); font-size: 14px; }
+    .controls-right { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
     
-    select, button { background: var(--bg); border: 1px solid var(--border); color: var(--text); font-size: 12px; padding: 4px 8px; border-radius: 4px; cursor: pointer; outline: none; transition: 0.2s;}
-    button:hover { opacity: 0.8; }
+    select, button { background: var(--bg); border: 1px solid var(--border); color: var(--text); font-size: 11px; padding: 4px 8px; border-radius: 4px; cursor: pointer; outline: none; transition: 0.2s;}
+    button:hover { opacity: 0.85; border-color: var(--accent); }
     .btn-active { border-color: var(--green); color: var(--green); background: #3fb95011; }
+
+    /* Quick Timeframe Pills */
+    .tf-pills-wrap {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .tf-pill {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 7px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      border-right: 1px solid var(--border);
+      border-radius: 0;
+    }
+    .tf-pill:last-child {
+      border-right: none;
+    }
+    .tf-pill:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.05);
+    }
+    .tf-pill.active {
+      background: rgba(88, 166, 255, 0.2);
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    #candle-countdown-val {
+      font-size: 10px;
+      font-weight: 700;
+      font-family: 'Roboto Mono', monospace;
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: var(--bg);
+      display: inline-block;
+    }
     
-    #loading, #message { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 10; background: rgba(0,0,0,0.8); padding: 5px 15px; border-radius: 20px; font-size: 12px; display: none; }
+    #loading, #message { position: absolute; top: 44px; left: 50%; transform: translateX(-50%); z-index: 30; background: rgba(0,0,0,0.88); padding: 6px 15px; border-radius: 20px; font-size: 12px; display: none; max-width: 92%; text-align: center; border: 1px solid var(--border); }
     #message { color: var(--red); }
+    .older-loading-pill {
+      position: absolute;
+      bottom: 30px;
+      left: 10px;
+      z-index: 25;
+      background: rgba(22, 27, 34, 0.9);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      padding: 3px 10px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: 600;
+      pointer-events: none;
+      display: none;
+    }
     #countdown-bar { flex-shrink: 0; height: 2px; width: 100%; background: var(--border); display: none; }
     #countdown-fill { height: 100%; background: var(--green); width: 100%; transition: width linear; }
 
@@ -35,7 +132,7 @@
         display: flex; 
         flex-direction: column; 
     }
-    #chart-wrap { position: relative; width: 100%; flex-grow: 1; overflow: hidden; }
+    #chart-wrap { position: relative; width: 100%; flex-grow: 1; overflow: hidden; min-height: 0; min-width: 0; }
     #chart { position: absolute; width: 100%; height: 100%; top: 0; left: 0; }
     #ohlc-legend {
         position: absolute;
@@ -121,58 +218,80 @@
 <input type="hidden" id="refresh-interval" value="60"> 
 
 <div class="controls-bar">
-    <div class="symbol-title">{{ symbol }}</div>
-	
-	  <div style="display: flex; align-items: center; gap: 10px; margin-left: 10px; font-family: var(--font);">
-        <span id="tp-close" style="font-weight: bold; font-size: 15px; color: #fff;">—</span>
-        <span id="tp-change" style="font-size: 11px; font-weight: 600;">—</span>
+    <!-- Top Row: Symbol, Price, Timeframe Pills, Fit, Fullscreen, Auto, Alerts, View -->
+    <div class="controls-top-row">
+        <div style="display: flex; align-items: center; gap: 8px;">
+            <span class="symbol-title">{{ symbol }}</span>
+            <span id="tp-close" style="font-weight: bold; font-size: 14px; color: #fff;">—</span>
+            <span id="tp-change" style="font-size: 11px; font-weight: 600;">—</span>
+            <span id="candle-countdown-val" title="Candle Close Countdown">⏱ —</span>
+        </div>
+
+        <div class="controls-right">
+            <!-- Quick Timeframe Pills -->
+            <div class="tf-pills-wrap">
+                <button type="button" class="tf-pill" data-tf="1m" onclick="setQuickInterval('minutes', 1)">1m</button>
+                <button type="button" class="tf-pill" data-tf="3m" onclick="setQuickInterval('minutes', 3)">3m</button>
+                <button type="button" class="tf-pill active" data-tf="5m" onclick="setQuickInterval('minutes', 5)">5m</button>
+                <button type="button" class="tf-pill" data-tf="15m" onclick="setQuickInterval('minutes', 15)">15m</button>
+            </div>
+
+            <!-- Standard Dropdowns (hidden by default, used internally by JS) -->
+            <select id="ctrl-unit" onchange="updateIntervalOptions(); loadChart();" style="display:none;">
+                <option value="minutes" {% if unit == "minutes" or not unit %}selected{% endif %}>Min</option>
+                <option value="hours" {% if unit == "hours" %}selected{% endif %}>Hour</option>
+                <option value="days" {% if unit == "days" %}selected{% endif %}>Day</option>
+            </select>
+            
+            <select id="ctrl-interval" onchange="loadChart();" style="display:none;">
+                <option value="{{ interval|default:'5' }}" selected>{{ interval|default:'5' }}</option>
+            </select>
+
+            <!-- Reset Zoom / Fit Button -->
+            <button id="fit-chart-btn" onclick="resetChartZoom()" title="Reset Zoom / Fit All Candles">
+                ⟲ Fit
+            </button>
+
+            <!-- Fullscreen Button -->
+            <button id="fs-toggle-btn" onclick="toggleChartFullscreen()" title="Fullscreen Toggle">
+                <span id="fs-icon">⛶</span>
+            </button>
+
+            <!-- Auto Refresh Button -->
+            <button id="auto-refresh-btn" onclick="toggleAutoRefresh()" title="Auto Refresh">
+                <span id="ar-icon">⏸</span> Auto
+            </button>
+
+            <!-- Sound Alerts Button -->
+            <button id="alert-toggle-btn" onclick="toggleAlerts()" title="Toggle Sound Alerts">
+                <span id="alert-label">🔕 Alerts OFF</span>
+            </button>
+
+            <!-- VIEW MENU -->
+            <div class="view-menu-wrap" id="view-menu-wrap">
+              <button class="btn-active view-menu-btn" id="view-menu-trigger" onclick="toggleViewMenu(event)">
+                ⚙ View <span class="arrow">▼</span>
+              </button>
+              <div class="view-dropdown" id="view-dropdown">
+                <div class="vd-section">Overlays</div>
+                <div class="vd-item on" id="vd-reversal" onclick="vdToggleReversal()">
+                  <span class="vd-label">↕ Reversal Lines</span>
+                  <span class="vd-pill" id="vd-rv-pill">ON</span>
+                </div>
+                <div class="vd-item on" id="vd-weekly" onclick="vdToggleWeeklyRange()">
+                  <span class="vd-label">📐 Weekly Range</span>
+                  <span class="vd-pill" id="vd-wr-pill">ON</span>
+                </div>
+              </div>
+            </div>
+        </div>
     </div>
 
-    <div class="controls-right">
-        <select id="ctrl-unit" onchange="updateIntervalOptions(); loadChart();">
-            <option value="minutes" {% if unit == "minutes" or not unit %}selected{% endif %}>Min</option>
-            <option value="hours" {% if unit == "hours" %}selected{% endif %}>Hour</option>
-            <option value="days" {% if unit == "days" %}selected{% endif %}>Day</option>
-        </select>
-        
-        <select id="ctrl-interval" onchange="loadChart();">
-            <option value="{{ interval|default:'5' }}" selected>{{ interval|default:'5' }}</option>
-        </select>
-        
-        <button id="auto-refresh-btn" onclick="toggleAutoRefresh()" title="Auto Refresh">
-            <span id="ar-icon">⏸</span> Auto
-        </button>
-
-        <!-- Reversal button hidden — View menu से कंट्रोल होगा -->
-        <button id="reversal-toggle-btn" class="btn-active" style="display:none" onclick="toggleReversalLines()" title="Toggle Reversal Lines">
-            <span id="rv-label">➖ Rev: ON</span>
-        </button>
-
-        <button id="alert-toggle-btn" onclick="toggleAlerts()" title="Toggle Sound Alerts">
-            <span id="alert-label">🔕 Alerts OFF</span>
-        </button>
-
-        <!-- VIEW MENU -->
-        <div class="view-menu-wrap" id="view-menu-wrap">
-          <button class="btn-active view-menu-btn" id="view-menu-trigger" onclick="toggleViewMenu(event)">
-            ⚙ View <span class="arrow">▼</span>
-          </button>
-          <div class="view-dropdown" id="view-dropdown">
-
-            <div class="vd-section">Overlays</div>
-
-            <div class="vd-item on" id="vd-reversal" onclick="vdToggleReversal()">
-              <span class="vd-label">↕ Reversal Lines</span>
-              <span class="vd-pill" id="vd-rv-pill">ON</span>
-            </div>
-
-            <div class="vd-item on" id="vd-weekly" onclick="vdToggleWeeklyRange()">
-              <span class="vd-label">📐 Weekly Range</span>
-              <span class="vd-pill" id="vd-wr-pill">ON</span>
-            </div>
-
-          </div>
-        </div>
+    <!-- Bottom Row: S & R Badges & Case View (scrollable on mobile) -->
+    <div class="controls-badges-row">
+        <span id="tp-r-badge" style="font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 4px; background: rgba(255, 140, 0, 0.18); color: #ff8c00; border: 1px solid rgba(255, 140, 0, 0.4); display: none;">R: —</span>
+        <span id="tp-s-badge" style="font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 4px; background: rgba(0, 191, 255, 0.18); color: #00bfff; border: 1px solid rgba(0, 191, 255, 0.4); display: none;">S: —</span>
+        <span id="tp-case-badge" style="font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 4px; background: rgba(168, 85, 247, 0.18); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); display: none;">Case —</span>
     </div>
 </div>
 
@@ -180,6 +299,7 @@
 
 <div id="chart-wrap">
   <div id="loading">⏳ Loading...</div>
+  <div class="older-loading-pill" id="older-loading">⏳ पुराना डेटा लोड...</div>
   <div id="message"></div>
   <div id="ohlc-legend"></div>
   <div id="chart"></div>
@@ -187,6 +307,7 @@
 
 <script>
   let mainChart = null;
+  let chartResizeObserver = null;
   let reversalMode = 1; // 1 = ON, 0 = OFF
   let savedRange = null;
   let lastCandles = [];
@@ -194,13 +315,73 @@
   let candleSeries = null;
   let currentChartSettings = "";
   let currentBar = null;
+  let isCrosshairHovering = false;
+  let loadSequence = 0;
+  let activeLoadController = null;
   let lastReversalHash = null;   // 🔴 Live Reversal: hash compare
   let lastRStrike = null;        // 🔴 पिछली R Strike
   let lastSStrike = null;        // 🔴 पिछली S Strike
 
-  // ── Weekly Range (LTP Lines) state ──
+  let wsReconnectTimer = null;   // 🟢 WebSocket reconnect debounce timer
+
+  // ── Weekly Range (LTP Lines) state & cache ──
   let ltpLinesSeries  = [];
   let ltpLinesVisible = true;
+  let lastWeeklyRangeRow = null;
+  let lastWeeklyRangeSymbol = '';
+
+  const IST_OFFSET = 19800; // 5h 30m in seconds (IST Timezone Offset)
+
+  function parseUtcMs(t) {
+      if (!t) return Date.now();
+      if (typeof t === 'number') {
+          return (t > 1e11) ? t : t * 1000;
+      }
+      let str = String(t).trim().replace(' ', 'T');
+      if (!str) return Date.now();
+      if (!/([+-]\d{2}:?\d{2}|Z)$/i.test(str)) {
+          str += '+05:30';
+      }
+      const ms = Date.parse(str);
+      return (!isNaN(ms) && ms > 0) ? ms : Date.now();
+  }
+
+  function getIstShiftedDate(utcMs) {
+      const baseMs = (typeof utcMs === 'number' && !isNaN(utcMs)) ? utcMs : Date.now();
+      return new Date(baseMs + IST_OFFSET * 1000);
+  }
+
+  function getIstTodayStr() {
+      const ist = getIstShiftedDate();
+      const y = ist.getUTCFullYear();
+      const m = String(ist.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(ist.getUTCDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+  }
+
+  // ── Helper: ISO/number → Unix seconds in IST (Local Time) ──
+  function toTs(t) {
+      if (!t) return 0;
+      let sec = 0;
+      if (typeof t === 'number') {
+          sec = (t > 1e11) ? Math.floor(t / 1000) : Math.floor(t);
+          return (sec > 0 && !isNaN(sec)) ? sec + IST_OFFSET : 0;
+      }
+
+      let str = String(t).trim();
+      if (!str) return 0;
+
+      // Ensure space between date and time is replaced with 'T' for full cross-browser compatibility
+      str = str.replace(' ', 'T');
+      if (!/([+-]\d{2}:?\d{2}|Z)$/i.test(str)) {
+          str += '+05:30';
+      }
+
+      const d = new Date(str);
+      const ms = d.getTime();
+      if (isNaN(ms) || ms <= 0) return 0;
+      return Math.floor(ms / 1000) + IST_OFFSET;
+  }
 
   const LTP_PAIRS = [
     { rKey:'r1', sKey:'s1', rLabel:'R1', sLabel:'S1', rColor:'#e040fb', sColor:'#e040fb', width:2, style:0 },
@@ -213,7 +394,21 @@
   // ══════════════════════════════════════════════════════
   let alertsEnabled = false;
   let previousSpotPrice = null;
-  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  let audioCtx = null;
+
+  function initAudioContext() {
+    if (!audioCtx) {
+      try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      } catch (e) {
+        console.warn("AudioContext init error:", e);
+      }
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
 
   function toggleAlerts() {
     alertsEnabled = !alertsEnabled;
@@ -222,7 +417,7 @@
     
     if (alertsEnabled) {
       document.getElementById('alert-label').textContent = '🔔 Alerts ON';
-      if (audioCtx.state === 'suspended') audioCtx.resume();
+      initAudioContext();
       showToast("✅ Sound Alerts Activated!");
     } else {
       document.getElementById('alert-label').textContent = '🔕 Alerts OFF';
@@ -233,12 +428,16 @@
     if (!candles || !candles.length) return;
     const last   = candles[candles.length - 1];
     const first  = candles[0];
-    const change = last.close - first.open;
-    const pct    = ((change / first.open) * 100).toFixed(2);
+    const lastClose = parseFloat(last.close);
+    const firstOpen = parseFloat(first.open);
+    if (isNaN(lastClose) || isNaN(firstOpen)) return;
+
+    const change = lastClose - firstOpen;
+    const pct    = firstOpen > 0 ? ((change / firstOpen) * 100).toFixed(2) : '0.00';
     const isUp   = change >= 0;
     const sign   = isUp ? '+' : '';
 
-    document.getElementById('tp-close').textContent = last.close.toFixed(2);
+    document.getElementById('tp-close').textContent = lastClose.toFixed(2);
     const chEl = document.getElementById('tp-change');
     chEl.textContent = `${sign}${change.toFixed(2)} (${sign}${pct}%)`;
     chEl.style.color = isUp ? 'var(--green)' : 'var(--red)';
@@ -246,20 +445,21 @@
 
   function playBeep() {
     if (!alertsEnabled) return;
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const ctx = initAudioContext();
+    if (!ctx) return;
     
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
     
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(880, audioCtx.currentTime); 
-    gain.gain.setValueAtTime(0.15, audioCtx.currentTime);     
+    osc.frequency.setValueAtTime(880, ctx.currentTime); 
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);     
     
     osc.connect(gain);
-    gain.connect(audioCtx.destination);
+    gain.connect(ctx.destination);
     
     osc.start();
-    osc.stop(audioCtx.currentTime + 0.4); 
+    osc.stop(ctx.currentTime + 0.4); 
   }
   
 // 2.5 कंप्यूटर से बोलकर बताने वाला फंक्शन (Text-to-Speech)
@@ -319,8 +519,6 @@ function checkReversalAlerts(currentPrice, reversals) {
           // 💻 स्क्रीन पर इंग्लिश में ही दिखने दें (पढ़ने में आसान रहता है)
           showToast(`🚨 ALERT: Price ${crossedUp ? 'Crossed UP' : 'Crossed DOWN'} ${levelName} at ${linePrice}`);
           
-          showToast(`🚨 ${spokenMessage}`);
-          
           // 👇 कंप्यूटर को बोलने का कमांड दें 👇
           speakAlert(spokenMessage);
         }
@@ -335,74 +533,441 @@ function checkReversalAlerts(currentPrice, reversals) {
   function updateLegend(data) {
       const legend = document.getElementById('ohlc-legend');
       if (!legend) return;
+      if (!data || isNaN(data.open) || isNaN(data.close)) {
+          legend.style.display = 'none';
+          return;
+      }
       const isUp = data.close >= data.open;
       const color = isUp ? 'var(--green)' : 'var(--red)';
       legend.innerHTML = `
-          <span class="ohlc-lbl">O</span> <span class="ohlc-val" style="color:${color}">${data.open.toFixed(2)}</span>
-          <span class="ohlc-lbl">H</span> <span class="ohlc-val" style="color:var(--green)">${data.high.toFixed(2)}</span>
-          <span class="ohlc-lbl">L</span> <span class="ohlc-val" style="color:var(--red)">${data.low.toFixed(2)}</span>
-          <span class="ohlc-lbl">C</span> <span class="ohlc-val" style="color:${color}">${data.close.toFixed(2)}</span>
+          <span class="ohlc-lbl">O</span> <span class="ohlc-val" style="color:${color}">${Number(data.open).toFixed(2)}</span>
+          <span class="ohlc-lbl">H</span> <span class="ohlc-val" style="color:var(--green)">${Number(data.high).toFixed(2)}</span>
+          <span class="ohlc-lbl">L</span> <span class="ohlc-val" style="color:var(--red)">${Number(data.low).toFixed(2)}</span>
+          <span class="ohlc-lbl">C</span> <span class="ohlc-val" style="color:${color}">${Number(data.close).toFixed(2)}</span>
       `;
       legend.style.display = 'block';
   }
 
+  const DEFAULT_BAR_SPACING  = 10; // 🟢 डिफ़ॉल्ट कैंडल चौड़ाई (pixels)
+  const DEFAULT_RIGHT_OFFSET = 6;  // 🟢 दाईं तरफ़ की जगह (candles)
+
+  // ── Default TimeScale Helper (Right-aligned candles with clean fixed width) ──
+  function applyDefaultTimeScale(chart, count) {
+      if (!chart) return;
+      const ts = chart.timeScale();
+      ts.applyOptions({
+          barSpacing: DEFAULT_BAR_SPACING,
+          minBarSpacing: 0.5,
+          rightOffset: DEFAULT_RIGHT_OFFSET,
+          fixLeftEdge: false,
+          fixRightEdge: false,
+          shiftVisibleRangeOnNewBar: true,
+      });
+
+      if (count > 0) {
+          const container = document.getElementById("chart-wrap") || document.getElementById("chart");
+          const w = (container && container.clientWidth > 100) ? (container.clientWidth - 55) : 500;
+          const barsThatFit = Math.max(10, Math.floor(w / DEFAULT_BAR_SPACING));
+          
+          if (count <= barsThatFit) {
+              // जब कैंडल्स कम हों (जैसे सुबह के समय):
+              // कैंडल पूरे चार्ट में फैलेगी (stretch) नहीं, अपनी डिफ़ॉल्ट 10px चौड़ाई पर 09:15 से दिखेगी
+              ts.setVisibleLogicalRange({ from: 0, to: barsThatFit - 1 });
+          } else {
+              // जब कैंडल्स अधिक हों: नवीनतम कैंडल्स को दाईं तरफ (right-aligned) दिखाएं
+              const to = (count - 1) + DEFAULT_RIGHT_OFFSET;
+              const from = to - barsThatFit;
+              ts.setVisibleLogicalRange({ from, to });
+          }
+      } else {
+          try { ts.scrollToRealTime(); } catch(e) {}
+      }
+  }
+
+  function getLatestSpotPrice() {
+      if (window._latestApiSpot && window._latestApiSpot > 0) return window._latestApiSpot;
+      if (typeof previousSpotPrice === 'number' && previousSpotPrice > 0) return previousSpotPrice;
+      if (typeof currentBar === 'object' && currentBar && currentBar.close > 0) return currentBar.close;
+      try {
+          if (window.parent && window.parent.document) {
+              const el = window.parent.document.getElementById('header-spot');
+              if (el && el.innerText) {
+                  const val = parseFloat(el.innerText);
+                  if (val > 0) return val;
+              }
+          }
+      } catch(e) {}
+      return null;
+  }
+
+  let hasInitialCandlesScaled = false;
+  let renderedCandles = [];
+
+  const LAZY_LOAD_THRESHOLD = 15;
+  const LAZY_ERROR_COOLDOWN_MS = 4000;
+  const lazyState = {
+      contextKey: "",
+      seq: 0,
+      isLoadingOlder: false,
+      hasMoreOlder: true,
+      lastErrorAt: 0,
+      isRestoring: false,
+      isInitialLoadPending: false,
+  };
+
+  function showOlderLoading(show) {
+      const el = document.getElementById("older-loading");
+      if (el) el.style.display = show ? "block" : "none";
+  }
+
+  function resetLazyLoadState(newContextKey) {
+      lazyState.contextKey = newContextKey;
+      lazyState.seq++;
+      lazyState.isLoadingOlder = false;
+      lazyState.hasMoreOlder = true;
+      lazyState.lastErrorAt = 0;
+      lazyState.isRestoring = false;
+      showOlderLoading(false);
+  }
+
+  function parseCandlesList(arr) {
+      const seen = new Set();
+      const out = [];
+      (arr || []).forEach(c => {
+          const t = toTs(c.time);
+          if (t > 0 && !seen.has(t)) {
+              seen.add(t);
+              const o = parseFloat(c.open);
+              const cVal = parseFloat(c.close);
+              const rawH = parseFloat(c.high);
+              const rawL = parseFloat(c.low);
+              const h = Math.max(isNaN(rawH) ? o : rawH, o, cVal);
+              const l = Math.min(isNaN(rawL) ? o : rawL, o, cVal);
+              if (!isNaN(o) && !isNaN(cVal)) {
+                  out.push({ time: t, open: o, high: h, low: l, close: cVal });
+              }
+          }
+      });
+      out.sort((a, b) => a.time - b.time);
+      return out;
+  }
+
+  function maybeLoadOlderCandles() {
+      if (!mainChart || !candleSeries) return;
+      if (lazyState.isInitialLoadPending || lazyState.isRestoring) return;
+      if (lazyState.isLoadingOlder || !lazyState.hasMoreOlder) return;
+      if (!renderedCandles || renderedCandles.length === 0) return;
+      if (lazyState.lastErrorAt && (Date.now() - lazyState.lastErrorAt) < LAZY_ERROR_COOLDOWN_MS) return;
+
+      let range = null;
+      try { range = mainChart.timeScale().getVisibleLogicalRange(); } catch(e) {}
+      if (!range || range.from > LAZY_LOAD_THRESHOLD) return;
+
+      loadOlderCandles();
+  }
+
+  async function loadOlderCandles() {
+      if (!renderedCandles || renderedCandles.length === 0) return;
+      const firstBar = renderedCandles[0];
+      if (!firstBar || !firstBar.time) return;
+
+      const beforeUtcSec = firstBar.time - IST_OFFSET;
+      if (beforeUtcSec <= 0) return;
+
+      const sym  = document.getElementById("ctrl-symbol").value || "NIFTY";
+      const unit = document.getElementById("ctrl-unit").value || "minutes";
+      const intv = document.getElementById("ctrl-interval").value || "5";
+
+      const mySeq = lazyState.seq;
+      lazyState.isLoadingOlder = true;
+      showOlderLoading(true);
+
+      try {
+          const url = `/api/candle/?symbol=${encodeURIComponent(sym)}&unit=${encodeURIComponent(unit)}&interval=${encodeURIComponent(intv)}&before=${beforeUtcSec}&reversal=0`;
+          const res = await fetch(url);
+          const d = await res.json().catch(() => ({}));
+          if (mySeq !== lazyState.seq) return;
+
+          if (!res.ok || (d && d.error && (!d.candles || d.candles.length === 0))) {
+              lazyState.lastErrorAt = Date.now();
+              return;
+          }
+
+          const raw = (d && Array.isArray(d.candles)) ? d.candles : [];
+          const olderCandles = parseCandlesList(raw).filter(c => c.time < firstBar.time);
+          if (olderCandles.length === 0) {
+              lazyState.hasMoreOlder = false;
+              return;
+          }
+
+          const added = prependCandlesWithoutJump(olderCandles, mySeq);
+          if (added <= 0 || d.has_more === false) {
+              lazyState.hasMoreOlder = false;
+          }
+      } catch (e) {
+          if (mySeq === lazyState.seq) {
+              lazyState.lastErrorAt = Date.now();
+          }
+          console.warn("Dashboard lazy load error:", e);
+      } finally {
+          if (mySeq === lazyState.seq) {
+              lazyState.isLoadingOlder = false;
+          }
+          showOlderLoading(false);
+      }
+  }
+
+  function prependCandlesWithoutJump(olderCandles, expectedSeq) {
+      if (!mainChart || !candleSeries || expectedSeq !== lazyState.seq) return 0;
+      const existing = renderedCandles;
+      if (!existing || existing.length === 0) return 0;
+
+      let curRange = null;
+      try { curRange = mainChart.timeScale().getVisibleLogicalRange(); } catch(e) {}
+
+      const mergedMap = new Map();
+      for (const c of olderCandles) {
+          mergedMap.set(c.time, c);
+      }
+      for (const c of existing) {
+          mergedMap.set(c.time, c);
+      }
+      const merged = Array.from(mergedMap.values()).sort((a, b) => a.time - b.time);
+      const deltaTotal = merged.length - existing.length;
+      if (deltaTotal <= 0) return 0;
+
+      const anchorIdx = curRange
+          ? Math.max(0, Math.min(existing.length - 1, Math.round(curRange.from)))
+          : 0;
+      const anchorTime = existing[anchorIdx].time;
+      const newAnchorIdx = merged.findIndex(c => c.time === anchorTime);
+      const shift = (newAnchorIdx >= 0) ? (newAnchorIdx - anchorIdx) : deltaTotal;
+
+      lazyState.isRestoring = true;
+      try {
+          candleSeries.setData(merged);
+          renderedCandles = merged.map(b => ({ ...b }));
+          lastCandles = renderedCandles;
+
+          if (curRange) {
+              mainChart.timeScale().setVisibleLogicalRange({
+                  from: curRange.from + shift,
+                  to: curRange.to + shift,
+              });
+          }
+      } finally {
+          setTimeout(() => {
+              lazyState.isRestoring = false;
+              if (expectedSeq === lazyState.seq && lazyState.hasMoreOlder && mainChart) {
+                  let postRange = null;
+                  try { postRange = mainChart.timeScale().getVisibleLogicalRange(); } catch(e) {}
+                  if (postRange && postRange.from <= 5) {
+                      maybeLoadOlderCandles();
+                  }
+              }
+          }, 40);
+      }
+
+      return deltaTotal;
+  }
+
   function buildCharts(candles, reversals = []) {
-      lastCandles = candles;
+      lastCandles = candles || [];
       lastReversals = reversals;
+      const chartWrap = document.getElementById("chart-wrap");
       const chartContainer = document.getElementById("chart");
 
-      if (!candles || candles.length === 0) {
-          // ── अगर आज का दिन है और मार्केट अभी-अभी खुला है ──
-          const fromDate = document.getElementById('ctrl-from').value;
-          const toDate   = document.getElementById('ctrl-to').value;
-          const today = new Date();
-          const todayStr = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
-          const isToday = (fromDate === todayStr && toDate === todayStr);
+      const sym = document.getElementById("ctrl-symbol").value || "default";
+      const unit = document.getElementById("ctrl-unit").value || "minutes";
+      const intv = document.getElementById("ctrl-interval").value || "5";
+      const frm = document.getElementById("ctrl-from").value || "";
+      const to  = document.getElementById("ctrl-to").value || "";
+      const chartSettingsKey = `${sym}_${unit}_${intv}`;
+      const chartContextKey = `${chartSettingsKey}_${frm}_${to}`;
+      const zoomStorageKey = `chart_zoom_${sym}_${intv}`;
 
+      const prevBarForMerge = (currentChartSettings === chartSettingsKey && currentBar) ? { ...currentBar } : null;
+
+      if (lazyState.contextKey !== chartContextKey) {
+          resetLazyLoadState(chartContextKey);
+      }
+
+      if (mainChart && currentChartSettings !== chartSettingsKey) {
+          _clearLtpLines();
+          window._reversalPriceLines = [];
+          if (chartResizeObserver) {
+              try { chartResizeObserver.disconnect(); } catch(e) {}
+              chartResizeObserver = null;
+          }
+          mainChart.remove();
+          mainChart = null;
+          candleSeries = null;
+          ltpLinesSeries = [];
+          currentBar = null;
+          hasInitialCandlesScaled = false;
+          renderedCandles = [];
+      }
+      currentChartSettings = chartSettingsKey;
+
+      function ensureChartInitialized() {
+          if (!mainChart) {
+              chartContainer.innerHTML = "";
+              const cWidth  = (chartWrap && chartWrap.clientWidth > 0) ? chartWrap.clientWidth : (chartContainer.clientWidth || window.innerWidth || 800);
+              const cHeight = (chartWrap && chartWrap.clientHeight > 0) ? chartWrap.clientHeight : (chartContainer.clientHeight || window.innerHeight || 400);
+
+              mainChart = LightweightCharts.createChart(chartContainer, {
+                  width: cWidth, height: cHeight,
+                  layout: {
+                      background: { color: "#0d1117" },
+                      textColor: "#c9d1d9",
+                      fontFamily: "'Roboto Mono', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+                      fontSize: 11
+                  },
+                  grid: { vertLines: { color: "#21262d" }, horzLines: { color: "#21262d" } },
+                  crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+                  rightPriceScale: { 
+                      borderColor: "#30363d",
+                      scaleMargins: { top: 0.1, bottom: 0.1 },
+                      autoScale: true,
+                  },
+                  timeScale: {
+                      borderColor: "#30363d",
+                      timeVisible: true,
+                      secondsVisible: false,
+                      rightOffset: DEFAULT_RIGHT_OFFSET,
+                      barSpacing: DEFAULT_BAR_SPACING,
+                      minBarSpacing: 0.5,
+                      fixLeftEdge: false,
+                      fixRightEdge: false,
+                      shiftVisibleRangeOnNewBar: true,
+                  },
+                  handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
+                  handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
+              });
+
+              candleSeries = mainChart.addCandlestickSeries({ 
+                  upColor: "#3fb950", downColor: "#f85149", 
+                  borderUpColor: "#3fb950", borderDownColor: "#f85149", 
+                  wickUpColor: "#3fb950", wickDownColor: "#f85149",
+              });
+
+              if (chartResizeObserver) {
+                  try { chartResizeObserver.disconnect(); } catch(e) {}
+              }
+              chartResizeObserver = new ResizeObserver(entries => {
+                  if (entries.length === 0 || !mainChart) return;
+                  const newRect = entries[0].contentRect;
+                  if (newRect.width > 0 && newRect.height > 0) {
+                      mainChart.applyOptions({ width: newRect.width, height: newRect.height });
+                  }
+              });
+              chartResizeObserver.observe(chartWrap || chartContainer);
+
+              mainChart.subscribeCrosshairMove(param => {
+                  if (param && param.time) {
+                      const data = param.seriesData.get(candleSeries);
+                      if (data) {
+                          isCrosshairHovering = true;
+                          updateLegend(data);
+                          return;
+                      }
+                  }
+                  isCrosshairHovering = false;
+                  if (currentBar) {
+                      updateLegend(currentBar);
+                  }
+              });
+
+              mainChart.subscribeClick(() => {
+                  if (typeof closeViewMenu === 'function') closeViewMenu();
+                  notifyParentCloseDropdowns();
+              });
+
+              mainChart.timeScale().subscribeVisibleLogicalRangeChange(range => {
+                  if (!range) return;
+                  if (!lazyState.isInitialLoadPending && !lazyState.isRestoring && range.from <= LAZY_LOAD_THRESHOLD) {
+                      maybeLoadOlderCandles();
+                  }
+              });
+          }
+      }
+
+      const fromDate = document.getElementById('ctrl-from').value;
+      const toDate   = document.getElementById('ctrl-to').value;
+      const todayStr = getIstTodayStr();
+      const isToday  = (fromDate === todayStr && toDate === todayStr);
+
+      if (!candles || candles.length === 0) {
           if (isToday) {
               document.getElementById("loading").style.display = "none";
               document.getElementById("message").style.display = "none";
-              showToast('⏳ मार्केट खुल गया है। पहली candle का इंतज़ार...');
 
-              // ✅ KEY FIX: chart initialize करो ताकि WebSocket live candle बना सके
-              // (candles नहीं हैं लेकिन chart object बनाना ज़रूरी है)
-              if (!mainChart) {
-                  chartContainer.innerHTML = "";
-                  const cWidth  = chartContainer.clientWidth  || window.innerWidth  || 800;
-                  const cHeight = chartContainer.clientHeight || window.innerHeight || 400;
+              ensureChartInitialized();
+              renderReversalLines(reversals);
 
-                  mainChart = LightweightCharts.createChart(chartContainer, {
-                      width: cWidth, height: cHeight,
-                      layout: { background: { color: "#0d1117" }, textColor: "#8b949e" },
-                      grid:   { vertLines: { color: "#21262d" }, horzLines: { color: "#21262d" } },
-                      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-                      rightPriceScale: { borderColor: "#30363d" },
-                      timeScale: { borderColor: "#30363d", timeVisible: true },
-                  });
+              const liveSpot = getLatestSpotPrice();
+              if (liveSpot && liveSpot > 0) {
+                  const istNow = getIstShiftedDate();
+                  const totalIstMins = istNow.getUTCHours() * 60 + istNow.getUTCMinutes();
 
-                  candleSeries = mainChart.addCandlestickSeries({
-                      upColor: "#3fb950", downColor: "#f85149",
-                      borderUpColor: "#3fb950", borderDownColor: "#f85149",
-                      wickUpColor: "#3fb950", wickDownColor: "#f85149",
-                  });
-
-                  new ResizeObserver(entries => {
-                      if (!entries.length || !mainChart) return;
-                      const r = entries[0].contentRect;
-                      if (r.width > 0 && r.height > 0) mainChart.applyOptions({ width: r.width, height: r.height });
-                  }).observe(chartContainer);
-
-                  mainChart.subscribeCrosshairMove(param => {
-                      if (param.time) {
-                          const d = param.seriesData.get(candleSeries);
-                          if (d) updateLegend(d);
+                  let candleTs;
+                  if (totalIstMins < 555) {
+                      const d915 = new Date(istNow.getTime());
+                      d915.setUTCHours(9, 15, 0, 0);
+                      candleTs = Math.floor(d915.getTime() / 1000);
+                  } else {
+                      const dCur = new Date(istNow.getTime());
+                      if (unit === 'minutes') {
+                          const roundedMinutes = Math.floor(dCur.getUTCMinutes() / parseInt(intv)) * parseInt(intv);
+                          dCur.setUTCMinutes(roundedMinutes, 0, 0);
+                      } else if (unit === 'hours') {
+                          const roundedHours = Math.floor(dCur.getUTCHours() / parseInt(intv)) * parseInt(intv);
+                          dCur.setUTCHours(roundedHours, 0, 0, 0);
+                      } else {
+                          dCur.setUTCHours(0, 0, 0, 0);
                       }
-                  });
+                      candleTs = Math.floor(dCur.getTime() / 1000);
+                  }
 
-                  // ✅ Price scale auto-scale करो ताकि पहली candle दिखे
+                  currentBar = prevBarForMerge && prevBarForMerge.time === candleTs
+                      ? {
+                          time: candleTs,
+                          open: prevBarForMerge.open,
+                          high: Math.max(prevBarForMerge.high, liveSpot),
+                          low: Math.min(prevBarForMerge.low, liveSpot),
+                          close: liveSpot
+                      }
+                      : {
+                          time: candleTs,
+                          open: liveSpot,
+                          high: liveSpot,
+                          low: liveSpot,
+                          close: liveSpot
+                      };
+                  candleSeries.setData([currentBar]);
+                  renderedCandles = [currentBar];
+                  lastCandles = [currentBar];
+                  updateLegend(currentBar);
                   try { mainChart.priceScale('right').applyOptions({ autoScale: true }); } catch(e) {}
+                  if (!hasInitialCandlesScaled) {
+                      applyDefaultTimeScale(mainChart, 1);
+                      hasInitialCandlesScaled = true;
+                  }
+                  updateTopbar([currentBar]);
+                  if (!window._openingToastShown) {
+                      showToast(`🟢 लाइव LTP (${liveSpot.toFixed(2)}) से चार्ट सक्रिय | कैंडल डेटा 09:16 पर लोड होगा`);
+                      window._openingToastShown = true;
+                  }
+              } else if (!window._waitingCandleToastShown) {
+                  showToast('⏳ मार्केट खुल गया है। पहली candle का इंतज़ार...');
+                  window._waitingCandleToastShown = true;
               }
-              return; // data नहीं — WebSocket candle बनाएगा
+              return;
+          }
+          if (candleSeries) {
+              candleSeries.setData([]);
+              currentBar = null;
+              renderedCandles = [];
           }
           document.getElementById("message").style.display = "block";
           document.getElementById("message").innerText = "No Data Available";
@@ -410,142 +975,199 @@ function checkReversalAlerts(currentPrice, reversals) {
       }
       document.getElementById("message").style.display = "none";
 
-      // मौजूदा सिंबल और टाइमफ्रेम को चेक करें
-      const sym = document.getElementById("ctrl-symbol").value || "default";
-      const intv = document.getElementById("ctrl-interval").value || "5";
-      const chartSettingsKey = `${sym}_${intv}`;
-      const zoomStorageKey = `chart_zoom_${chartSettingsKey}`;
-
-      // 1. अगर सिंबल या टाइमफ्रेम बदला है, तो ही पुराने चार्ट को डिलीट करें
-      if (mainChart && currentChartSettings !== chartSettingsKey) {
-          mainChart.remove();
-          mainChart = null;
-          candleSeries = null;
-      }
-      currentChartSettings = chartSettingsKey;
-
-      // 2. डेटा को टाइमस्टैम्प में बदलें
-      const IST_OFFSET = 19800;
+      // 2. डेटा को टाइमस्टैम्प में बदलें और OHLC को सुरक्षित रूप से संख्या (Float) बनाएं
       let cdData = [];
       let seenTimes = new Set();
       
       candles.forEach(c => {
-          let t = Math.floor(new Date(c.time).getTime() / 1000) + IST_OFFSET;
-          if (!seenTimes.has(t)) {
+          let t = toTs(c.time);
+          if (t > 0 && !seenTimes.has(t)) {
               seenTimes.add(t);
-              cdData.push({ time: t, open: c.open, high: c.high, low: c.low, close: c.close });
+              const o = parseFloat(c.open);
+              const cVal = parseFloat(c.close);
+              const rawH = parseFloat(c.high);
+              const rawL = parseFloat(c.low);
+              const h = Math.max(isNaN(rawH) ? o : rawH, o, cVal);
+              const l = Math.min(isNaN(rawL) ? o : rawL, o, cVal);
+              if (!isNaN(o) && !isNaN(cVal)) {
+                  cdData.push({ time: t, open: o, high: h, low: l, close: cVal });
+              }
           }
       });
       cdData.sort((a, b) => a.time - b.time);
 
-      // 3. अगर चार्ट नहीं है (यानी पेज रिफ्रेश हुआ है), तो नया चार्ट बनाएँ
-      if (!mainChart) {
-          chartContainer.innerHTML = "";
-          const cWidth = chartContainer.clientWidth || window.innerWidth || 800;
-          const cHeight = chartContainer.clientHeight || window.innerHeight || 400;
+      if (cdData.length === 0) {
+          if (candleSeries) {
+              candleSeries.setData([]);
+              currentBar = null;
+              renderedCandles = [];
+          }
+          document.getElementById("message").style.display = "block";
+          document.getElementById("message").innerText = "No Valid Candle Data";
+          return;
+      }
 
-          mainChart = LightweightCharts.createChart(chartContainer, {
-              width: cWidth, height: cHeight,
-              layout: { background: { color: "#0d1117" }, textColor: "#8b949e" },
-              grid: { vertLines: { color: "#21262d" }, horzLines: { color: "#21262d" } },
-              crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-              rightPriceScale: { borderColor: "#30363d" },
-              timeScale: { borderColor: "#30363d", timeVisible: true },
-          });
+      // 🟢 Live WebSocket कैंडल (prevBarForMerge) को बचाकर रखें ताकि Auto-Refresh से लाइव टिक न उड़ें
+      if (isToday && prevBarForMerge) {
+          const lastApiBar = cdData[cdData.length - 1];
+          if (prevBarForMerge.time > lastApiBar.time) {
+              cdData.push({ ...prevBarForMerge });
+          } else if (prevBarForMerge.time === lastApiBar.time) {
+              lastApiBar.high  = Math.max(lastApiBar.high, prevBarForMerge.high);
+              lastApiBar.low   = Math.min(lastApiBar.low, prevBarForMerge.low);
+              lastApiBar.close = prevBarForMerge.close;
+          }
+      }
 
-          candleSeries = mainChart.addCandlestickSeries({ 
-              upColor: "#3fb950", downColor: "#f85149", 
-              borderUpColor: "#3fb950", borderDownColor: "#f85149", 
-              wickUpColor: "#3fb950", wickDownColor: "#f85149",
-          });
+      const isNewChart = !mainChart;
 
-          new ResizeObserver(entries => {
-              if(entries.length === 0 || !mainChart) return;
-              const newRect = entries[0].contentRect;
-              if(newRect.width > 0 && newRect.height > 0) {
-                  mainChart.applyOptions({ width: newRect.width, height: newRect.height });
+      // 🟢 यदि यूज़र ने पीछे स्क्रॉल करके पुराना डेटा लोड किया है तो Auto-Refresh पर उसे सुरक्षित रखें
+      if (!isNewChart && lazyState.contextKey === chartContextKey && renderedCandles.length > 0 && cdData.length > 0) {
+          const firstNewTime = cdData[0].time;
+          if (renderedCandles[0].time < firstNewTime) {
+              const olderPreserved = renderedCandles.filter(b => b.time < firstNewTime).map(b => ({ ...b }));
+              if (olderPreserved.length > 0) {
+                  cdData = [...olderPreserved, ...cdData];
               }
-          }).observe(chartContainer);
+          }
+      }
 
-          mainChart.subscribeCrosshairMove(param => {
-              if (param.time) {
-                  const data = param.seriesData.get(candleSeries);
-                  if (data) { updateLegend(data); }
-              }
-          });
+      lastCandles = cdData;
 
-          // --- ज़ूम को रीस्टोर और सेव करने का लॉजिक ---
-          const savedTimeRangeStr = localStorage.getItem(zoomStorageKey);
-          setTimeout(() => {
-              if (savedTimeRangeStr) {
-                  try {
-                      const savedTimeRange = JSON.parse(savedTimeRangeStr);
-                      mainChart.timeScale().setVisibleRange(savedTimeRange);
-                  } catch (e) {
-                      if (cdData.length < 30) {
-                          mainChart.timeScale().applyOptions({ rightOffset: 5, barSpacing: 15 });
-                      } else {
-                          mainChart.timeScale().fitContent();
+      // 3. चार्ट सुनिश्चित करें
+      ensureChartInitialized();
+
+      // 4. डेटा अपडेट करें (Auto-refresh पर यूज़र का ज़ूम/स्क्रॉल/स्केल सुरक्षित रखें)
+      if (candleSeries) {
+          let updatedIncrementally = false;
+          const prevLen = renderedCandles.length;
+          if (!isNewChart && hasInitialCandlesScaled && prevLen > 0 && cdData.length >= prevLen) {
+              const lastSeriesTime = prevBarForMerge
+                  ? prevBarForMerge.time
+                  : renderedCandles[prevLen - 1].time;
+              const updateStartIdx = cdData.findIndex(b => b.time >= lastSeriesTime);
+              if (updateStartIdx >= 0 && updateStartIdx <= prevLen) {
+                  let historyMatches = true;
+                  for (let i = 0; i < updateStartIdx; i++) {
+                      if (cdData[i].time !== renderedCandles[i].time ||
+                          cdData[i].open !== renderedCandles[i].open ||
+                          cdData[i].high !== renderedCandles[i].high ||
+                          cdData[i].low  !== renderedCandles[i].low  ||
+                          cdData[i].close !== renderedCandles[i].close) {
+                          historyMatches = false;
+                          break;
                       }
                   }
-              } else {
-                  if (cdData.length < 30) {
-                      mainChart.timeScale().applyOptions({ rightOffset: 5, barSpacing: 15 });
-                  } else {
-                      mainChart.timeScale().fitContent();
+                  if (historyMatches) {
+                      try {
+                          for (let i = updateStartIdx; i < cdData.length; i++) {
+                              candleSeries.update(cdData[i]);
+                          }
+                          updatedIncrementally = true;
+                      } catch(e) {
+                          updatedIncrementally = false;
+                      }
                   }
               }
-          }, 50);
-
-          mainChart.timeScale().subscribeVisibleTimeRangeChange(range => { 
-              if (range) {
-                  localStorage.setItem(zoomStorageKey, JSON.stringify(range));
-              }
-          });
-      } // -- नया चार्ट बनाने का काम खत्म --
-
-      // 4. ऑटो रिफ्रेश होने पर: सिर्फ डेटा अपडेट करें (चार्ट डिलीट किए बिना)
-      if (candleSeries) {
-          candleSeries.setData(cdData); // <--- यही लाइन ज़ूम को टूटने नहीं देगी
-      }
-      if (cdData.length > 0) {
-          const last = cdData[cdData.length - 1];
-          currentBar = {
-              time: last.time,
-              open: last.open,
-              high: last.high,
-              low: last.low,
-              close: last.close
-          };
-          updateLegend(last);
-          checkReversalAlerts(last.close, reversals);
-      }
-
-      // 5. Reversal Lines — setData() के बाद chart render होने का इंतज़ार करो
-      // ✅ FIX: setTimeout(0) से lines skip नहीं होंगी
-      setTimeout(() => {
-          if (window._reversalSeries) {
-              window._reversalSeries.forEach(s => { try { mainChart.removeSeries(s); } catch(e){} });
           }
-          window._reversalSeries = [];
 
-          if (reversalMode === 1) {
-              const validReversals = reversals.filter(r => r && r.price > 0);
-              validReversals.forEach(rev => {
+          if (!updatedIncrementally) {
+              let savedLogicalRange = null;
+              if (!isNewChart && hasInitialCandlesScaled && mainChart) {
+                  try { savedLogicalRange = mainChart.timeScale().getVisibleLogicalRange(); } catch(e) {}
+              }
+              candleSeries.setData(cdData);
+              if (savedLogicalRange && mainChart) {
                   try {
-                      const ls = mainChart.addLineSeries({
-                          color: rev.color, lineWidth: rev.width || 1, lineStyle: rev.dash || 0,
-                          priceLineVisible: false, lastValueVisible: true, title: rev.label || ''
-                      });
-                      const lineData = cdData.map(c => ({ time: c.time, value: Number(rev.price) }));
-                      if (lineData.length > 0) { ls.setData(lineData); }
-                      window._reversalSeries.push(ls);
-                  } catch (e) {
-                      console.warn("Reversal line error:", e.message);
-                  }
-              });
+                      const wasAtRightEdge = prevLen > 0 && savedLogicalRange.to >= (prevLen - 2);
+                      const diff = cdData.length - prevLen;
+                      const targetRange = (wasAtRightEdge && diff > 0)
+                          ? { from: savedLogicalRange.from + diff, to: savedLogicalRange.to + diff }
+                          : savedLogicalRange;
+                      mainChart.timeScale().setVisibleLogicalRange(targetRange);
+                  } catch(e) {}
+              }
           }
+          renderedCandles = cdData.map(b => ({ ...b }));
+      }
+      const last = cdData[cdData.length - 1];
+      currentBar = {
+          time: last.time,
+          open: last.open,
+          high: last.high,
+          low: last.low,
+          close: last.close
+      };
+      if (!isCrosshairHovering) {
+          updateLegend(last);
+      }
+      if (previousSpotPrice === null) {
+          previousSpotPrice = last.close;
+      }
+
+      // --- ज़ूम व टाइमस्केल केवल पहली बार सेट करें (Auto-refresh पर रीसेट न करें) ---
+      if (isNewChart || !hasInitialCandlesScaled) {
+          hasInitialCandlesScaled = true;
+          lazyState.isInitialLoadPending = true;
+          setTimeout(() => {
+              if (!mainChart) {
+                  lazyState.isInitialLoadPending = false;
+                  return;
+              }
+              try { mainChart.priceScale('right').applyOptions({ autoScale: true }); } catch(e) {}
+              applyDefaultTimeScale(mainChart, cdData.length);
+              try { localStorage.removeItem(zoomStorageKey); } catch(e) {}
+              setTimeout(() => { lazyState.isInitialLoadPending = false; }, 120);
+          }, 50);
+      }
+
+      // 5. Reversal Lines — PriceLine के ज़रिए बनाएँ ताकि लाइव कैंडल के साथ लाइन आगे बढ़े
+      setTimeout(() => {
+          renderReversalLines(reversals);
       }, 0);
+
+      // 6. Cached Weekly Range Lines Redraw
+      if (lastWeeklyRangeRow && ltpLinesVisible) {
+          drawWeeklyRangeLines(lastWeeklyRangeRow);
+      }
+  }
+
+  // ── Reversal Lines Render (PriceLine के ज़रिए पूरे चार्ट पर लाइव हॉरिजॉन्टल लाइन) ──
+  function renderReversalLines(reversals) {
+      if (!candleSeries) return;
+      if (window._reversalPriceLines) {
+          window._reversalPriceLines.forEach(pl => { 
+              try { candleSeries.removePriceLine(pl); } catch(e){} 
+          });
+      }
+      window._reversalPriceLines = [];
+
+      // अगर पुराने LineSeries अभी भी चार्ट पर हों तो उन्हें भी हटाएँ
+      if (window._reversalSeries) {
+          window._reversalSeries.forEach(s => { 
+              try { mainChart.removeSeries(s); } catch(e){} 
+          });
+          window._reversalSeries = [];
+      }
+
+      if (reversalMode !== 1 || !reversals || reversals.length === 0) return;
+
+      const validReversals = reversals.filter(r => r && r.price > 0);
+      validReversals.forEach(rev => {
+          try {
+              const pl = candleSeries.createPriceLine({
+                  price: parseFloat(rev.price),
+                  color: rev.color,
+                  lineWidth: rev.width || 2,
+                  lineStyle: rev.dash || 0,
+                  axisLabelVisible: true,
+                  title: rev.label || '',
+              });
+              window._reversalPriceLines.push(pl);
+          } catch (e) {
+              console.warn("Reversal line error:", e.message);
+          }
+      });
   }
 
   function toggleReversalLines() {
@@ -553,18 +1175,35 @@ function checkReversalAlerts(currentPrice, reversals) {
       const btn = document.getElementById("reversal-toggle-btn");
       const label = document.getElementById("rv-label");
       
-      if (reversalMode === 1) {
-          btn.classList.add("btn-active");
-          btn.style.borderColor = "var(--accent)";
-          btn.style.color = "var(--accent)";
-          label.innerText = "➖ Rev: ON";
-      } else {
-          btn.classList.remove("btn-active");
-          btn.style.borderColor = "var(--border)";
-          btn.style.color = "var(--text)";
-          label.innerText = "🚫 Rev: OFF";
+      if (btn && label) {
+          if (reversalMode === 1) {
+              btn.classList.add("btn-active");
+              btn.style.borderColor = "var(--accent)";
+              btn.style.color = "var(--accent)";
+              label.innerText = "➖ Rev: ON";
+          } else {
+              btn.classList.remove("btn-active");
+              btn.style.borderColor = "var(--border)";
+              btn.style.color = "var(--text)";
+              label.innerText = "🚫 Rev: OFF";
+          }
       }
-      buildCharts(lastCandles, lastReversals);
+
+      // Update View Dropdown items
+      const revItem = document.getElementById('vd-reversal');
+      const revPill = document.getElementById('vd-rv-pill');
+      if (revItem) revItem.classList.toggle('on', reversalMode === 1);
+      if (revPill) revPill.textContent = reversalMode === 1 ? 'ON' : 'OFF';
+
+      renderReversalLines(lastReversals);
+  }
+
+  function syncActiveTimeframePill() {
+    const currIntv = document.getElementById("ctrl-interval")?.value || "5";
+    const currUnit = document.getElementById("ctrl-unit")?.value || "minutes";
+    document.querySelectorAll('.tf-pill').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tf === `${currIntv}${currUnit[0]}`);
+    });
   }
 
   function loadChart() {
@@ -573,26 +1212,95 @@ function checkReversalAlerts(currentPrice, reversals) {
           intv = document.getElementById("ctrl-interval").value, 
           frm = document.getElementById("ctrl-from").value, 
           to = document.getElementById("ctrl-to").value;
-          
+
+    syncActiveTimeframePill();
+
+    if (sym !== lastWeeklyRangeSymbol) {
+      lastWeeklyRangeRow = null;
+      lastWeeklyRangeSymbol = sym;
+      window._latestApiSpot = null;
+      previousSpotPrice = null;
+    }
+
+    if (activeLoadController) {
+      try { activeLoadController.abort(); } catch(e) {}
+    }
+    activeLoadController = new AbortController();
+    const mySeq = ++loadSequence;
+
     document.getElementById("loading").style.display = "block";
-    
-    fetch(`/api/candle/?symbol=${sym}&unit=${unit}&interval=${intv}&from_date=${frm}&to_date=${to}`)
-      .then(r => r.json())
+    document.getElementById("message").style.display = "none";
+
+    const url = `/api/candle/?symbol=${encodeURIComponent(sym)}&unit=${encodeURIComponent(unit)}&interval=${encodeURIComponent(intv)}&from_date=${encodeURIComponent(frm)}&to_date=${encodeURIComponent(to)}`;
+    fetch(url, { signal: activeLoadController.signal })
+      .then(async r => {
+          const text = await r.text();
+          try { return JSON.parse(text); } catch(e) { throw new Error(`HTTP ${r.status}`); }
+      })
       .then(d => {
+          if (mySeq !== loadSequence) return;
           document.getElementById("loading").style.display = "none";
-          if (!d.error) { 
-              let incomingReversals = (d.reversal_lines||[]).filter(r=>r.price>0); 
-              buildCharts(d.candles, incomingReversals); 
-              updateTopbar(d.candles);
-              // Weekly Range lines — chart reload के बाद redraw करो
-              if (ltpLinesVisible) {
-                setTimeout(fetchAndDrawLtpLines, 200);
-              }
+          if (d.error) {
+              const msgEl = document.getElementById("message");
+              msgEl.style.display = "block";
+              msgEl.innerHTML = `❌ ${d.error} <button onclick="loadChart()" class="btn" style="margin-left:10px;padding:2px 8px;font-size:11px;background:#ff9800;color:#000;border:none;border-radius:3px;cursor:pointer;font-weight:bold;">↻ Retry</button>`;
+              return;
           }
+          if (d.spot_price && d.spot_price > 0) {
+              window._latestApiSpot = parseFloat(d.spot_price);
+          }
+          let incomingReversals = (d.reversal_lines||[]).filter(r=>r.price>0); 
+          lastReversals = incomingReversals;
+          buildCharts(d.candles, incomingReversals); 
+          updateTopbar(lastCandles && lastCandles.length ? lastCandles : d.candles);
+          if (d.master_levels) {
+              updateMasterLevelBadges(d.master_levels);
+              if (d.master_levels.R && d.master_levels.R.strike) lastRStrike = Number(d.master_levels.R.strike);
+              if (d.master_levels.S && d.master_levels.S.strike) lastSStrike = Number(d.master_levels.S.strike);
+          }
+          // Weekly Range lines — chart reload के बाद redraw करो
+          if (ltpLinesVisible) {
+            setTimeout(() => fetchAndDrawLtpLines(false), 200);
+          }
+
+          // 🟢 09:16:05 AM पर पहली ऑफिशियल कैंडल फेच करने का टाइमर
+          scheduleEarlyMarketCheck();
       }).catch(err => {
+          if (err && err.name === 'AbortError') return;
+          if (mySeq !== loadSequence) return;
           document.getElementById("loading").style.display = "none";
+          const msgEl = document.getElementById("message");
+          msgEl.style.display = "block";
+          msgEl.innerHTML = `❌ डेटा लोड एरर <button onclick="loadChart()" class="btn" style="margin-left:10px;padding:2px 8px;font-size:11px;background:#ff9800;color:#000;border:none;border-radius:3px;cursor:pointer;font-weight:bold;">↻ Retry</button>`;
           console.error("Data Fetch Error:", err);
       });
+  }
+
+  // 🟢 09:16:05 AM टाइमर शेड्यूलर (Pre-market & Opening)
+  let earlyMarketTimer = null;
+  function scheduleEarlyMarketCheck() {
+      if (earlyMarketTimer) {
+          clearTimeout(earlyMarketTimer);
+          earlyMarketTimer = null;
+      }
+      const frm = document.getElementById("ctrl-from").value;
+      const to  = document.getElementById("ctrl-to").value;
+      const todayStr = getIstTodayStr();
+      if (frm !== todayStr || to !== todayStr) return;
+
+      const istDate = getIstShiftedDate();
+      const totalIstMins = istDate.getUTCHours() * 60 + istDate.getUTCMinutes();
+      const totalIstSecs = totalIstMins * 60 + istDate.getUTCSeconds();
+      const target916Secs = (9 * 60 + 16) * 60 + 5; // 09:16:05 AM IST
+
+      if (totalIstSecs >= (9 * 60 * 60) && totalIstSecs < target916Secs) {
+          const waitMs = (target916Secs - totalIstSecs) * 1000;
+          console.log(`⏰ Pre-market/Opening: 1st candle fetch scheduled in ${(waitMs/1000).toFixed(0)}s at 09:16:05 AM`);
+          earlyMarketTimer = setTimeout(() => {
+              console.log("⏰ 09:16:05 arrived! Fetching official completed candle data...");
+              loadChart();
+          }, waitMs);
+      }
   }
 
   let autoRefreshTimer = null, isAutoRefresh = false;
@@ -613,7 +1321,7 @@ function checkReversalAlerts(currentPrice, reversals) {
   }
   function scheduleNext() {
     if (!isAutoRefresh) return;
-    const sec = parseInt(document.getElementById("refresh-interval").value);
+    const sec = parseInt(document.getElementById("refresh-interval").value) || 60;
     const fill = document.getElementById("countdown-fill");
 
     fill.style.transition = "none";
@@ -623,6 +1331,18 @@ function checkReversalAlerts(currentPrice, reversals) {
     clearTimeout(autoRefreshTimer);
     autoRefreshTimer = setTimeout(() => {
       scheduleNext(); 
+
+      // 🟢 09:00 - 09:16 AM के बीच बार-बार Upstox API पोलिंग न करें
+      const istDate = getIstShiftedDate();
+      const totalIstMins = istDate.getUTCHours() * 60 + istDate.getUTCMinutes();
+      const isBefore916 = (totalIstMins >= 540 && totalIstMins < 556);
+      const frm = document.getElementById("ctrl-from").value;
+      const todayStr = getIstTodayStr();
+
+      if (isBefore916 && frm === todayStr) {
+          // इस समय केवल लाइव टिक WebSocket से आते रहेंगे, 09:16:05 पर स्वतः फेच होगा
+          return;
+      }
       loadChart();    
     }, sec * 1000);
   }
@@ -639,34 +1359,189 @@ function checkReversalAlerts(currentPrice, reversals) {
     });
     if(!sel.value) sel.selectedIndex = 0;
   }
+
+  // ── Quick Timeframe Pill Selector ──
+  function setQuickInterval(unit, interval) {
+    const unitEl = document.getElementById("ctrl-unit");
+    const intvEl = document.getElementById("ctrl-interval");
+    if (unitEl) unitEl.value = unit;
+    updateIntervalOptions();
+    if (intvEl) intvEl.value = String(interval);
+
+    document.querySelectorAll('.tf-pill').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.tf === `${interval}${unit[0]}`);
+    });
+
+    const sym = document.getElementById("ctrl-symbol").value || "default";
+    try { localStorage.removeItem(`chart_zoom_${sym}_${interval}`); } catch(e) {}
+
+    loadChart();
+  }
+
+  // ── Reset Zoom / Auto Fit ──
+  function resetChartZoom() {
+    if (!mainChart) return;
+    const sym = document.getElementById("ctrl-symbol").value || "default";
+    const intv = document.getElementById("ctrl-interval").value || "5";
+    const chartSettingsKey = `${sym}_${intv}`;
+    const zoomStorageKey = `chart_zoom_${chartSettingsKey}`;
+    try { localStorage.removeItem(zoomStorageKey); } catch(e) {}
+    lazyState.isRestoring = true;
+    try {
+      mainChart.priceScale('right').applyOptions({ autoScale: true });
+      applyDefaultTimeScale(mainChart, renderedCandles.length ? renderedCandles.length : (lastCandles ? lastCandles.length : 0));
+    } catch(e) {}
+    finally {
+      setTimeout(() => { lazyState.isRestoring = false; }, 100);
+    }
+    showToast("⟲ डिफ़ॉल्ट ज़ूम व ऑटो-फिट सेट");
+  }
+
+  // ── Fullscreen Toggle ──
+  function toggleChartFullscreen() {
+    if (!document.fullscreenElement) {
+      const docEl = document.documentElement;
+      if (docEl.requestFullscreen) {
+        docEl.requestFullscreen();
+      } else if (docEl.webkitRequestFullscreen) {
+        docEl.webkitRequestFullscreen();
+      }
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen();
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
+    }
+  }
+
+  document.addEventListener('fullscreenchange', () => {
+    const fsIcon = document.getElementById('fs-icon');
+    if (fsIcon) {
+      fsIcon.textContent = document.fullscreenElement ? '🗗' : '⛶';
+    }
+    setTimeout(() => {
+      if (mainChart) {
+        const c = document.getElementById("chart");
+        if (c) mainChart.applyOptions({ width: c.clientWidth, height: c.clientHeight });
+      }
+    }, 150);
+  });
+
+  // ── Candle Close Countdown Timer ──
+  function updateCandleCountdown() {
+    const timerEl = document.getElementById('candle-countdown-val');
+    if (!timerEl) return;
+    
+    const unitEl = document.getElementById('ctrl-unit');
+    const intvEl = document.getElementById('ctrl-interval');
+    if (!unitEl || !intvEl) return;
+
+    const unit = unitEl.value;
+    const interval = parseInt(intvEl.value) || 5;
+
+    if (unit !== 'minutes') {
+      timerEl.style.display = 'none';
+      return;
+    }
+    timerEl.style.display = 'inline-block';
+
+    const istNow = getIstShiftedDate();
+    const minutes = istNow.getUTCMinutes();
+    const seconds = istNow.getUTCSeconds();
+
+    const intervalSeconds = interval * 60;
+    const currentSecondsInInterval = ((minutes % interval) * 60) + seconds;
+    const remainingSeconds = intervalSeconds - currentSecondsInInterval;
+
+    const remMin = Math.floor(remainingSeconds / 60);
+    const remSec = remainingSeconds % 60;
+
+    timerEl.textContent = `⏱ ${String(remMin).padStart(2, '0')}:${String(remSec).padStart(2, '0')}`;
+    
+    if (remainingSeconds <= 15) {
+      timerEl.style.color = 'var(--red)';
+      timerEl.style.borderColor = 'rgba(248, 81, 73, 0.4)';
+    } else {
+      timerEl.style.color = 'var(--muted)';
+      timerEl.style.borderColor = 'var(--border)';
+    }
+  }
+
+  setInterval(updateCandleCountdown, 1000);
   
   // ══════════════════════════════════════════════════════
   //  WEBSOCKET LIVE TICKER FOR DASHBOARD
   // ══════════════════════════════════════════════════════
   function updateLiveCandle(liveSpotPrice, serverTimeStr) {
-      if (!candleSeries) return;
+      if (!candleSeries || isNaN(liveSpotPrice) || liveSpotPrice <= 0) return;
+
+      const fromDate = document.getElementById('ctrl-from').value;
+      const toDate   = document.getElementById('ctrl-to').value;
+      const todayStr = getIstTodayStr();
+      const isToday  = (fromDate === todayStr && toDate === todayStr);
+
+      document.getElementById('tp-close').textContent = liveSpotPrice.toFixed(2);
+
+      // लाइव बदलाव और प्रतिशत अपडेट करें
+      const changeEl = document.getElementById('tp-change');
+      if (changeEl && lastCandles && lastCandles.length > 0 && lastCandles[0].open) {
+          const baseOpen = parseFloat(lastCandles[0].open);
+          const diff = liveSpotPrice - baseOpen;
+          const pct = baseOpen > 0 ? (diff / baseOpen) * 100 : 0;
+          const sign = diff >= 0 ? '+' : '';
+          changeEl.textContent = `${sign}${diff.toFixed(2)} (${sign}${pct.toFixed(2)}%)`;
+          changeEl.style.color = diff >= 0 ? 'var(--green)' : 'var(--red)';
+      }
+
+      // केवल आज के दिन के चार्ट पर ही लाइव कैंडल अपडेट करें
+      if (!isToday) return;
 
       const unit = document.getElementById('ctrl-unit').value;
       const interval = parseInt(document.getElementById('ctrl-interval').value) || 5;
-      const now = serverTimeStr ? new Date(serverTimeStr) : new Date();
+      const tickUtcMs = parseUtcMs(serverTimeStr);
+      const istTick = getIstShiftedDate(tickUtcMs);
 
       if (unit === 'minutes') {
-          const roundedMinutes = Math.floor(now.getMinutes() / interval) * interval;
-          now.setMinutes(roundedMinutes, 0, 0);
+          const roundedMinutes = Math.floor(istTick.getUTCMinutes() / interval) * interval;
+          istTick.setUTCMinutes(roundedMinutes, 0, 0);
       } else if (unit === 'hours') {
-          const roundedHours = Math.floor(now.getHours() / interval) * interval;
-          now.setHours(roundedHours, 0, 0, 0);
+          const roundedHours = Math.floor(istTick.getUTCHours() / interval) * interval;
+          istTick.setUTCHours(roundedHours, 0, 0, 0);
       } else {
-          now.setHours(0, 0, 0, 0);
+          istTick.setUTCHours(0, 0, 0, 0);
       }
 
-      const currentTimestamp = Math.floor(now.getTime() / 1000) + 19800; // IST Offset
+      const currentTimestamp = Math.floor(istTick.getTime() / 1000);
+
+      // Reliable IST Market Hours Check (09:00 to 15:32 IST: Pre-market + Regular Trading)
+      const istNow = getIstShiftedDate();
+      const totalIstMins = istNow.getUTCHours() * 60 + istNow.getUTCMinutes();
+      const isMarketHours = (totalIstMins >= 540 && totalIstMins <= 932);
+
+      // प्री-मार्केट (09:00 - 09:15) में टाइमस्टैम्प को 09:15:00 ओपनिंग कैंडल पर रखें
+      let candleTs = currentTimestamp;
+      if (totalIstMins < 555) {
+          const d915 = new Date(istNow.getTime());
+          d915.setUTCHours(9, 15, 0, 0);
+          candleTs = Math.floor(d915.getTime() / 1000);
+      }
 
       const isFirstCandle = !currentBar;
 
-      // ✅ FIX: currentBar null हो (9:15 market open) तो नई candle बनाओ
-      if (!currentBar || currentBar.time !== currentTimestamp) {
-          currentBar = { time: currentTimestamp, open: liveSpotPrice, high: liveSpotPrice, low: liveSpotPrice, close: liveSpotPrice };
+      if (!currentBar) {
+          currentBar = { time: candleTs, open: liveSpotPrice, high: liveSpotPrice, low: liveSpotPrice, close: liveSpotPrice };
+      } else if (candleTs < currentBar.time) {
+          return; // पुराना टिक इग्नोर करें
+      } else if (candleTs > currentBar.time) {
+          if (!isMarketHours) {
+              // बाज़ार बंद होने पर नई कैंडल न बनाएं, सिर्फ चालू कैंडल का close अपडेट करें
+              currentBar.close = liveSpotPrice;
+              if (liveSpotPrice > currentBar.high) currentBar.high = liveSpotPrice;
+              if (liveSpotPrice < currentBar.low)  currentBar.low  = liveSpotPrice;
+          } else {
+              currentBar = { time: candleTs, open: liveSpotPrice, high: liveSpotPrice, low: liveSpotPrice, close: liveSpotPrice };
+          }
       } else {
           currentBar.close = liveSpotPrice;
           if (liveSpotPrice > currentBar.high) currentBar.high = liveSpotPrice;
@@ -675,27 +1550,49 @@ function checkReversalAlerts(currentPrice, reversals) {
 
       try {
           candleSeries.update(currentBar);
-          // पहली candle आई — price scale fit करो ताकि candle दिखे
+          if (renderedCandles && renderedCandles.length > 0) {
+              const lastR = renderedCandles[renderedCandles.length - 1];
+              if (lastR.time === currentBar.time) {
+                  renderedCandles[renderedCandles.length - 1] = { ...currentBar };
+              } else if (currentBar.time > lastR.time) {
+                  renderedCandles.push({ ...currentBar });
+              }
+              lastCandles = renderedCandles;
+          } else {
+              renderedCandles = [{ ...currentBar }];
+              lastCandles = renderedCandles;
+          }
+          if (!isCrosshairHovering) {
+              updateLegend(currentBar);
+          }
           if (isFirstCandle && mainChart) {
+              hasInitialCandlesScaled = true;
+              lazyState.isInitialLoadPending = true;
               try { mainChart.priceScale('right').applyOptions({ autoScale: true }); } catch(e) {}
               setTimeout(() => { 
-                  try { 
-                      mainChart.timeScale().applyOptions({ rightOffset: 5, barSpacing: 15 }); 
-                  } catch(e) {} 
+                  if (mainChart) applyDefaultTimeScale(mainChart, 1);
+                  setTimeout(() => { lazyState.isInitialLoadPending = false; }, 120);
               }, 100);
           }
       } catch(e) {
           console.warn('candleSeries.update error:', e.message);
       }
-      document.getElementById('tp-close').textContent = liveSpotPrice.toFixed(2);
   }
 
   // ══════════════════════════════════════════════════════
   //  🔴 LIVE REVERSAL LINES UPDATER
   //  WebSocket message मिलने पर reversal lines तुरंत check होंगी
   // ══════════════════════════════════════════════════════
-  async function fetchAndUpdateReversalLines() {
+  let isFetchingReversals = false;
+  let lastRevFetchTime = 0;
+
+  async function fetchAndUpdateReversalLines(force = false) {
       if (!mainChart || !candleSeries || reversalMode !== 1) return;
+      if (isFetchingReversals) return;
+
+      const now = Date.now();
+      // Throttle: कम से कम 2.5 सेकंड का अंतराल रखें (जब तक कि force न हो)
+      if (!force && (now - lastRevFetchTime < 2500)) return;
 
       const sym      = document.getElementById('ctrl-symbol').value.trim();
       const fromDate = document.getElementById('ctrl-from').value;
@@ -703,55 +1600,111 @@ function checkReversalAlerts(currentPrice, reversals) {
 
       if (!sym) return;
 
+      isFetchingReversals = true;
+      lastRevFetchTime = now;
+
       try {
-          const resp = await fetch(`/api/reversal-lines/?symbol=${sym}&from_date=${fromDate}&to_date=${toDate}`);
+          const resp = await fetch(`/api/reversal-lines/?symbol=${encodeURIComponent(sym)}&from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`);
           if (!resp.ok) return;
           const data = await resp.json();
 
-          // Hash check: कुछ बदला है तो ही update करो
-          if (data.lines_hash === lastReversalHash) return;
+          if (data.master_levels) {
+              updateMasterLevelBadges(data.master_levels);
+          }
+
+          // Hash check: कुछ बदला है तो ही update करो (जब तक कि force न हो)
+          if (!force && data.lines_hash && data.lines_hash === lastReversalHash) return;
           lastReversalHash = data.lines_hash;
 
           const incomingReversals = (data.reversal_lines || []).filter(r => r.price > 0);
-
-          // पुरानी reversal lines हटाओ
-          if (window._reversalSeries) {
-              window._reversalSeries.forEach(s => { try { mainChart.removeSeries(s); } catch(e){} });
-          }
-          window._reversalSeries = [];
-
-          // नई lines बनाओ (candle timestamps चाहिए)
-          const IST_OFFSET = 19800;
-          const cdData = lastCandles.map(c => ({
-              time: Math.floor(new Date(c.time).getTime() / 1000) + IST_OFFSET
-          }));
-
-          incomingReversals.forEach(rev => {
-              try {
-                  const ls = mainChart.addLineSeries({
-                      color: rev.color, lineWidth: rev.width || 1, lineStyle: rev.dash || 0,
-                      priceLineVisible: false, lastValueVisible: true, title: rev.label || ''
-                  });
-                  const lineData = cdData.map(c => ({ time: c.time, value: Number(rev.price) }));
-                  if (lineData.length > 0) { ls.setData(lineData); }
-                  window._reversalSeries.push(ls);
-              } catch (e) {
-                  console.warn("Live Reversal line error:", e.message);
-              }
-          });
-
           lastReversals = incomingReversals;
-          console.log(`🔴 Reversal lines live updated: ${incomingReversals.length} lines (hash: ${data.lines_hash})`);
-          showToast(`🔄 Reversal lines updated — ${incomingReversals.length} levels`);
 
+          renderReversalLines(incomingReversals);
+
+          console.log(`🔴 Reversal lines live updated: ${incomingReversals.length} lines (hash: ${data.lines_hash})`);
       } catch(err) {
           console.warn('Reversal live fetch error:', err);
+      } finally {
+          isFetchingReversals = false;
+      }
+  }
+
+  let currentMasterLevels = {
+      R: { strike: 0, entry: null, status: '' },
+      S: { strike: 0, entry: null, status: '' },
+      scenario_no: null,
+      final_view: ''
+  };
+
+  function updateMasterLevelBadges(ml) {
+      if (!ml) return;
+
+      if (ml.R) {
+          if (ml.R.strike !== undefined && ml.R.strike !== null && Number(ml.R.strike) > 0) {
+              currentMasterLevels.R.strike = ml.R.strike;
+          }
+          if (ml.R.entry !== undefined && ml.R.entry !== null && Number(ml.R.entry) > 0) {
+              currentMasterLevels.R.entry = Number(ml.R.entry);
+          }
+          if (ml.R.status) {
+              currentMasterLevels.R.status = ml.R.status;
+          }
+      }
+
+      if (ml.S) {
+          if (ml.S.strike !== undefined && ml.S.strike !== null && Number(ml.S.strike) > 0) {
+              currentMasterLevels.S.strike = ml.S.strike;
+          }
+          if (ml.S.entry !== undefined && ml.S.entry !== null && Number(ml.S.entry) > 0) {
+              currentMasterLevels.S.entry = Number(ml.S.entry);
+          }
+          if (ml.S.status) {
+              currentMasterLevels.S.status = ml.S.status;
+          }
+      }
+
+      if (ml.scenario_no) currentMasterLevels.scenario_no = ml.scenario_no;
+      if (ml.final_view) currentMasterLevels.final_view = ml.final_view;
+
+      const rBadge = document.getElementById('tp-r-badge');
+      const sBadge = document.getElementById('tp-s-badge');
+      const caseBadge = document.getElementById('tp-case-badge');
+
+      if (rBadge && Number(currentMasterLevels.R.strike) > 0) {
+          const entryStr = (currentMasterLevels.R.entry && Number(currentMasterLevels.R.entry) > 0)
+              ? ` (${Number(currentMasterLevels.R.entry).toFixed(1)})` : '';
+          rBadge.textContent = `R: ${currentMasterLevels.R.strike}${entryStr}`;
+          if (currentMasterLevels.R.status) rBadge.title = currentMasterLevels.R.status;
+          rBadge.style.display = 'inline-block';
+      }
+
+      if (sBadge && Number(currentMasterLevels.S.strike) > 0) {
+          const entryStr = (currentMasterLevels.S.entry && Number(currentMasterLevels.S.entry) > 0)
+              ? ` (${Number(currentMasterLevels.S.entry).toFixed(1)})` : '';
+          sBadge.textContent = `S: ${currentMasterLevels.S.strike}${entryStr}`;
+          if (currentMasterLevels.S.status) sBadge.title = currentMasterLevels.S.status;
+          sBadge.style.display = 'inline-block';
+      }
+
+      if (caseBadge && currentMasterLevels.scenario_no) {
+          const viewStr = currentMasterLevels.final_view ? ` | ${currentMasterLevels.final_view}` : '';
+          caseBadge.textContent = `Case ${currentMasterLevels.scenario_no}${viewStr}`;
+          caseBadge.style.display = 'inline-block';
       }
   }
 
   let liveSocket = null;
   function startLiveTicker() {
-      if (liveSocket) liveSocket.close();
+      if (wsReconnectTimer) {
+          clearTimeout(wsReconnectTimer);
+          wsReconnectTimer = null;
+      }
+
+      if (liveSocket) {
+          liveSocket.onclose = null;
+          liveSocket.onerror = null;
+          try { liveSocket.close(); } catch(e){}
+      }
 
       const symbol = document.getElementById('ctrl-symbol').value.trim() || 'NIFTY';
       const wsScheme = window.location.protocol === "https:" ? "wss" : "ws";
@@ -759,48 +1712,81 @@ function checkReversalAlerts(currentPrice, reversals) {
 
       liveSocket = new WebSocket(wsUrl);
 
-      liveSocket.onopen = function() { console.log("🟢 Dashboard WS Connected!"); };
+      liveSocket.onopen = function() {
+          console.log("🟢 Dashboard WS Connected!");
+          if (wsReconnectTimer) {
+              clearTimeout(wsReconnectTimer);
+              wsReconnectTimer = null;
+          }
+      };
 
       liveSocket.onmessage = function(e) {
-          // ✅ FIX: isAutoRefresh check हटाया — live candle हमेशा update हो
           try {
               const data = JSON.parse(e.data);
               // ✅ FIX: symbol हर message पर live DOM से पढ़ो (stale closure नहीं)
               const currentSymbol = document.getElementById('ctrl-symbol').value.trim() || 'NIFTY';
-              if (data.symbol === currentSymbol && data.spot_price) {
-                  // ─ Candle live update ─
-                  updateLiveCandle(parseFloat(data.spot_price), data.data_time);
+              if (data.symbol === currentSymbol) {
+                  // 1. Live spot tick update
+                  if (data.spot_price) {
+                      const liveSpot = parseFloat(data.spot_price);
+                      // ─ Candle live update ─
+                      updateLiveCandle(liveSpot, data.data_time);
 
-                  // 🔴 सिर्फ SR_UPDATE मेसेज आने पर Strike compare करो
+                      // ─ Reversal alerts check on live tick ─
+                      if (typeof checkReversalAlerts === 'function' && lastReversals && lastReversals.length > 0) {
+                          checkReversalAlerts(liveSpot, lastReversals);
+                      }
+                  }
+
+                  // 2. 🔴 SR_UPDATE मेसेज आने पर Strike / Reversal अपडेट करें (बिना spot_price के भी)
                   if (data.message === 'SR_UPDATE') {
-                      const newR = data.r_strike;  // बैकएंड से आयी R Strike
-                      const newS = data.s_strike;  // बैकएंड से आयी S Strike
+                      if (data.r_strike || data.s_strike || data.scenario_no) {
+                          updateMasterLevelBadges({
+                              R: { strike: data.r_strike, entry: data.r_entry, status: data.r_status },
+                              S: { strike: data.s_strike, entry: data.s_entry, status: data.s_status },
+                              scenario_no: data.scenario_no,
+                              final_view: data.final_view
+                          });
+                      }
 
-                      // क्या Strike बदली?
-                      if (newR !== null && newS !== null) {
-                          if (newR !== lastRStrike || newS !== lastSStrike) {
+                      const newR = data.r_strike;
+                      const newS = data.s_strike;
+                      let strikeChanged = false;
+
+                      if (newR !== null && newR !== undefined && newS !== null && newS !== undefined) {
+                          if (Number(newR) !== Number(lastRStrike) || Number(newS) !== Number(lastSStrike)) {
                               console.log(`🔴 Strike changed! R: ${lastRStrike}→${newR} | S: ${lastSStrike}→${newS}`);
-                              lastRStrike = newR;
-                              lastSStrike = newS;
-                              lastReversalHash = null; // force full redraw
-                              fetchAndUpdateReversalLines();
+                              lastRStrike = Number(newR);
+                              lastSStrike = Number(newS);
+                              lastReversalHash = null;
+                              strikeChanged = true;
                           }
                       }
+
+                      fetchAndUpdateReversalLines(strikeChanged);
                   }
               }
           } catch (err) { console.warn("WS error:", err); }
       };
 
-      liveSocket.onclose = function() { setTimeout(startLiveTicker, 3000); };
+      liveSocket.onclose = function() {
+          if (wsReconnectTimer) {
+              clearTimeout(wsReconnectTimer);
+          }
+          wsReconnectTimer = setTimeout(startLiveTicker, 3000);
+      };
+
+      liveSocket.onerror = function(err) {
+          console.warn("WS error:", err);
+          if (liveSocket) {
+              try { liveSocket.close(); } catch(e){}
+          }
+      };
   }
 
   // अगर Django से date नहीं आई है, तो JS से आज की डेट सेट करें
   function setDefaultDates() {
-    const today = new Date();
-    const year = today.getFullYear();
-    const month = String(today.getMonth() + 1).padStart(2, '0');
-    const day = String(today.getDate()).padStart(2, '0');
-    const todayStr = `${year}-${month}-${day}`;
+    const todayStr = getIstTodayStr();
     
     let fromEl = document.getElementById('ctrl-from');
     let toEl = document.getElementById('ctrl-to');
@@ -815,42 +1801,59 @@ function checkReversalAlerts(currentPrice, reversals) {
   startAutoRefresh(); 
   startLiveTicker();
 
-  // Weekly Range — page load पर एक बार fetch (7 दिन तक valid, बार-बार refresh नहीं)
-  setTimeout(fetchAndDrawLtpLines, 1500);
+  // Weekly Range — page load पर एक बार fetch (यदि पहले से लोड न हुआ हो)
+  setTimeout(() => fetchAndDrawLtpLines(false), 1500);
 
   // ── Weekly Range (LTP Lines) Functions ───────────────────────
-  async function fetchAndDrawLtpLines() {
+  function drawWeeklyRangeLines(row) {
+    if (!row || !candleSeries || !ltpLinesVisible) return;
+    _clearLtpLines();
+    LTP_PAIRS.forEach(pair => {
+      const rVal = parseFloat(row[pair.rKey]);
+      const sVal = parseFloat(row[pair.sKey]);
+      if (rVal > 0) {
+        try {
+          ltpLinesSeries.push(candleSeries.createPriceLine({
+            price: rVal, color: pair.rColor,
+            lineWidth: pair.width, lineStyle: pair.style,
+            axisLabelVisible: true, title: pair.rLabel,
+          }));
+        } catch(e) {}
+      }
+      if (sVal > 0) {
+        try {
+          ltpLinesSeries.push(candleSeries.createPriceLine({
+            price: sVal, color: pair.sColor,
+            lineWidth: pair.width, lineStyle: pair.style,
+            axisLabelVisible: true, title: pair.sLabel,
+          }));
+        } catch(e) {}
+      }
+    });
+  }
+
+  async function fetchAndDrawLtpLines(forceFetch = false) {
     if (!candleSeries) return;
     const sym = (document.getElementById('ctrl-symbol').value || 'NIFTY').trim().toUpperCase();
+
+    // अगर सिंबल वही है और कैश में डेटा मौजूद है, तो बिना नेटवर्क कॉल तुरंत लाइन्स ड्रा करें
+    if (!forceFetch && lastWeeklyRangeRow && lastWeeklyRangeSymbol === sym) {
+      if (ltpLinesVisible) {
+        drawWeeklyRangeLines(lastWeeklyRangeRow);
+      }
+      return;
+    }
+
     try {
-      const resp = await fetch(`/api/get-ltp-levels/?symbol=${sym}&limit=1&today_only=0`);
+      const resp = await fetch(`/api/get-ltp-levels/?symbol=${encodeURIComponent(sym)}&limit=1&today_only=0`);
       const data = await resp.json();
-      _clearLtpLines();
       if (!data.rows || data.rows.length === 0) return;
-      const row = data.rows[0];
-      if (!ltpLinesVisible) return;
-      LTP_PAIRS.forEach(pair => {
-        const rVal = parseFloat(row[pair.rKey]);
-        const sVal = parseFloat(row[pair.sKey]);
-        if (rVal > 0) {
-          try {
-            ltpLinesSeries.push(candleSeries.createPriceLine({
-              price: rVal, color: pair.rColor,
-              lineWidth: pair.width, lineStyle: pair.style,
-              axisLabelVisible: true, title: pair.rLabel,
-            }));
-          } catch(e) {}
-        }
-        if (sVal > 0) {
-          try {
-            ltpLinesSeries.push(candleSeries.createPriceLine({
-              price: sVal, color: pair.sColor,
-              lineWidth: pair.width, lineStyle: pair.style,
-              axisLabelVisible: true, title: pair.sLabel,
-            }));
-          } catch(e) {}
-        }
-      });
+      lastWeeklyRangeRow = data.rows[0];
+      lastWeeklyRangeSymbol = sym;
+
+      if (ltpLinesVisible) {
+        drawWeeklyRangeLines(lastWeeklyRangeRow);
+      }
       if (!window._ltpLinesLoaded) {
         showToast(`📐 Weekly Range — R1:${data.rows[0].r1} | S1:${data.rows[0].s1}`);
         window._ltpLinesLoaded = true;
@@ -859,20 +1862,43 @@ function checkReversalAlerts(currentPrice, reversals) {
   }
 
   function _clearLtpLines() {
-    ltpLinesSeries.forEach(pl => { try { candleSeries.removePriceLine(pl); } catch(e){} });
+    if (candleSeries) {
+      ltpLinesSeries.forEach(pl => { try { candleSeries.removePriceLine(pl); } catch(e){} });
+    }
     ltpLinesSeries = [];
   }
 
   function toggleLtpLines() {
     ltpLinesVisible = !ltpLinesVisible;
-    if (ltpLinesVisible) fetchAndDrawLtpLines(); else _clearLtpLines();
+    const weeklyItem = document.getElementById('vd-weekly');
+    const weeklyPill = document.getElementById('vd-wr-pill');
+    if (weeklyItem) weeklyItem.classList.toggle('on', ltpLinesVisible);
+    if (weeklyPill) weeklyPill.textContent = ltpLinesVisible ? 'ON' : 'OFF';
+
+    if (ltpLinesVisible) {
+      if (lastWeeklyRangeRow) {
+        drawWeeklyRangeLines(lastWeeklyRangeRow);
+      } else {
+        fetchAndDrawLtpLines();
+      }
+    } else {
+      _clearLtpLines();
+    }
   }
 
   // ── VIEW DROPDOWN MENU ────────────────────────────────
-  function toggleViewMenu(e) {
-    e.stopPropagation();
+  function closeViewMenu() {
     const dd  = document.getElementById('view-dropdown');
     const btn = document.getElementById('view-menu-trigger');
+    if (dd && dd.classList.contains('open')) dd.classList.remove('open');
+    if (btn && btn.classList.contains('open')) btn.classList.remove('open');
+  }
+
+  function toggleViewMenu(e) {
+    if (e) e.stopPropagation();
+    const dd  = document.getElementById('view-dropdown');
+    const btn = document.getElementById('view-menu-trigger');
+    if (!dd || !btn) return;
     const isOpen = dd.classList.contains('open');
     if (!isOpen) {
       const rect = btn.getBoundingClientRect();
@@ -887,27 +1913,39 @@ function checkReversalAlerts(currentPrice, reversals) {
     btn.classList.toggle('open', !isOpen);
   }
 
+  // आईफ्रेम के अंदर कहीं भी क्लिक करने पर: View मेनू बंद करें और पैरेंट डैशबोर्ड को भी सूचित करें
   document.addEventListener('click', function(e) {
     const wrap = document.getElementById('view-menu-wrap');
     if (wrap && !wrap.contains(e.target)) {
-      document.getElementById('view-dropdown').classList.remove('open');
-      document.getElementById('view-menu-trigger').classList.remove('open');
+      closeViewMenu();
     }
+    notifyParentCloseDropdowns();
   });
 
   function vdToggleReversal() {
     toggleReversalLines();
-    const isOn = (reversalMode === 1);
-    document.getElementById('vd-reversal').classList.toggle('on', isOn);
-    document.getElementById('vd-rv-pill').textContent = isOn ? 'ON' : 'OFF';
+    closeViewMenu();
   }
 
   function vdToggleWeeklyRange() {
     toggleLtpLines();
-    const isOn = ltpLinesVisible;
-    document.getElementById('vd-weekly').classList.toggle('on', isOn);
-    document.getElementById('vd-wr-pill').textContent = isOn ? 'ON' : 'OFF';
+    closeViewMenu();
   }
+
+  // Cross-frame messaging (100% सुरक्षित और decoupled)
+  function notifyParentCloseDropdowns() {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'CLOSE_DASHBOARD_DROPDOWNS' }, '*');
+      }
+    } catch (e) {}
+  }
+
+  window.addEventListener('message', function(e) {
+    if (e.data && e.data.type === 'CLOSE_CHART_VIEW_MENU') {
+      closeViewMenu();
+    }
+  });
 </script>
 </body>
 </html>

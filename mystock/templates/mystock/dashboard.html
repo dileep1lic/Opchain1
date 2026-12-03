@@ -4,8 +4,14 @@
 <head>
     <link rel="icon" type="image/x-icon" href="{% static 'favicon.ico' %}">
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Live Option Chain</title>
+    <!-- Google Fonts for High-DPI Crisp Rendering -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+    <!-- LightweightCharts for LTP Mini Chart in Minimize Mode -->
+    <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
     <style>
         /* --- 1. CORE VARIABLES --- */
         :root {
@@ -29,8 +35,18 @@
             --down-red: #ff5252;       
         }
 
+        html, body {
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            text-rendering: optimizeLegibility;
+            -webkit-text-size-adjust: 100%;
+            text-size-adjust: 100%;
+        }
+
         body {
-            font-family: 'Inter', 'Segoe UI', sans-serif;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            font-feature-settings: 'tnum';
+            font-variant-numeric: tabular-nums;
             background-color: var(--bg-dark);
             color: var(--text-primary);
             margin: 0;
@@ -39,40 +55,40 @@
             overflow: hidden;
         }
 
-        /* --- 2. NEW HEADER STYLES --- */
+        /* --- 2. NEW COMPACT HEADER STYLES --- */
         .trading-header {
             display: flex;
             justify-content: space-between;
             align-items: center;
             background: var(--header-bg);
-            padding: 10px 20px;
+            padding: 4px 14px;
             border-bottom: 1px solid var(--border-color);
             position: sticky;
             top: 0;
             z-index: 100;
-            box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
             flex-wrap: wrap;
-            gap: 15px;
-            min-height: 60px;
+            gap: 4px 10px;
+            min-height: 40px;
         }
 
-        .stats-group { display: flex; gap: 20px; align-items: center; flex-wrap: wrap;}
+        .stats-group { display: flex; gap: 10px; align-items: center; flex-wrap: wrap;}
         .stat-item { display: flex; flex-direction: column; justify-content: center; }
-        .label { font-size: 10px; text-transform: uppercase; color: var(--text-secondary); font-weight: 600; margin-bottom: 2px; }
-        .value { font-size: 15px; font-weight: 700; color: var(--text-primary); font-family: 'Roboto Mono', monospace; }
+        .label { font-size: 9px; text-transform: uppercase; color: var(--text-secondary); font-weight: 600; margin-bottom: 1px; line-height: 1; letter-spacing: 0.3px; }
+        .value { font-size: 13.5px; font-weight: 700; color: var(--text-primary); font-family: 'Roboto Mono', monospace; line-height: 1.15; }
 
-        .symbol-val { color: var(--accent-blue); font-size: 18px; }
+        .symbol-val { color: var(--accent-blue); font-size: 15px; }
         .expiry-val { color: var(--accent-yellow); }
         .spot-val   { color: var(--accent-green); }
         .sync-val   { color: #e0e0e0; }
 
         /* SR BADGES IN HEADER */
         .sr-badge {
-            padding: 6px 12px;
-            border-radius: 6px;
+            padding: 4px 8px;
+            border-radius: 4px;
             display: flex;
             flex-direction: column;
-            min-width: 140px;
+            min-width: 120px;
         }
         .sr-res { background: rgba(0, 200, 83, 0.08); border: 1px solid rgba(0, 200, 83, 0.3); }
         .sr-sup { background: rgba(255, 23, 68, 0.08); border: 1px solid rgba(255, 23, 68, 0.3); }
@@ -80,25 +96,25 @@
         .sr-label-res { color: var(--accent-green); }
         .sr-label-sup { color: var(--accent-red); }
 
-        .controls-group { display: flex; gap: 12px; align-items: center; }
+        .controls-group { display: flex; gap: 8px; align-items: center; }
         .control-card {
             background: rgba(255, 255, 255, 0.03);
             border: 1px solid var(--border-color);
-            border-radius: 6px;
-            padding: 5px 12px;
+            border-radius: 4px;
+            padding: 3px 8px;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            min-width: 80px;
+            min-width: 70px;
         }
-        .card-title { font-size: 9px; color: var(--text-secondary); margin-bottom: 4px; text-transform: uppercase; }
+        .card-title { font-size: 8.5px; color: var(--text-secondary); margin-bottom: 2px; text-transform: uppercase; }
 
         .action-btn {
-            border: none; border-radius: 4px; padding: 4px 12px;
-            font-size: 11px; font-weight: 700; cursor: pointer;
+            border: none; border-radius: 4px; padding: 3px 10px;
+            font-size: 10.5px; font-weight: 700; cursor: pointer;
             transition: all 0.2s ease; text-decoration: none; display: inline-block;
-            text-align: center; min-width: 60px;
+            text-align: center; min-width: 55px;
         }
 
 
@@ -111,16 +127,17 @@
         .dropbtn {
             background-color: rgba(255, 255, 255, 0.05);
             color: var(--text-primary);
-            padding: 8px 16px;
-            font-size: 13px;
+            padding: 4px 10px;
+            font-size: 11.5px;
             font-weight: 700;
             border: 1px solid var(--border-color);
-            border-radius: 6px;
+            border-radius: 4px;
             cursor: pointer;
             transition: all 0.2s ease;
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 6px;
+            line-height: 1.2;
         }
 
         .dropbtn:hover {
@@ -132,7 +149,7 @@
             position: absolute;
             right: 0;
             top: 100%;
-            margin-top: 5px;
+            margin-top: 3px;
             background-color: var(--header-bg);
             min-width: 180px;
             box-shadow: 0px 8px 20px rgba(0,0,0,0.8);
@@ -177,29 +194,80 @@
         .action-btn:hover { transform: translateY(-1px); filter: brightness(1.1); }
         .btn-blue { background: rgba(41, 98, 255, 0.15); color: #64b5f6; border: 1px solid rgba(41, 98, 255, 0.3); }
 
-        /* --- 3. RESTORED TABLE COLOR STYLES --- */
-        table { width: 100%; border-collapse: collapse; background: var(--card-bg); table-layout: fixed; margin-top: 0; }
-        th, td { border: 1px solid #333; padding: 2px 1px; text-align: center; font-size: 12px; height: 18px; }
+        /* --- 3. RESTORED TABLE COLOR STYLES (Scoped to option chain container) --- */
+        #table-container table { width: 100%; border-collapse: collapse; background: var(--card-bg); table-layout: fixed; margin-top: 0; }
+        #table-container th, #table-container td { border: 1px solid #333; padding: 2px 1px; text-align: center; font-size: 11px; height: 17px; }
+
+        /* ═══════════════════════════════════════════════════════════════
+           LTP MINI CHART — CSS Isolation
+           Prevents global table/td styles from bleeding into LightweightCharts
+           and creating a 28px ghost left margin & border
+        ═══════════════════════════════════════════════════════════════ */
+        #ltpMiniChartEl table,
+        #ltpMiniChartEl tbody,
+        #ltpMiniChartEl tr,
+        #ltpMiniChartEl td,
+        #ltpMiniChartEl th {
+            border: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            outline: none !important;
+            height: auto !important;
+            min-height: 0 !important;
+            font-size: 0 !important;
+            line-height: 0 !important;
+        }
+
+        #ltpMiniChartEl table {
+            table-layout: auto !important;
+            border-collapse: collapse !important;
+            border-spacing: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+        }
+
+        #ltpMiniChartEl td:empty {
+            width: 0 !important;
+            min-width: 0 !important;
+            max-width: 0 !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            border: none !important;
+            display: none !important;
+        }
         
         /* सभी Headers का बेसिक डिज़ाइन */
         th { 
             background: var(--strike-bg); 
             color: #fff; 
-            height: 35px; 
+            height: 20px; 
+            padding: 2px 1px;
+            font-size: 10px;
+            line-height: 1.1;
         }
         
-        /* हेडर की पहली लाइन (CALLS, STRIKE, PUTS) को एकदम ऊपर (0px) सेट करें */
+        /* हेडर की पहली लाइन (RESISTANCE, STRIKE, SUPPORT) को एकदम ऊपर (0px) सेट करें */
         thead tr:first-child th {
             position: sticky;
             top: 0;
             z-index: 12;
+            height: 21px;
+            padding: 2px 4px;
+            font-size: 10.5px;
+            line-height: 1.1;
         }
 
-        /* हेडर की दूसरी लाइन (IV, OI, VOL) को पहली लाइन के ठीक नीचे (35px) सेट करें */
+        /* हेडर की दूसरी लाइन (IV, OI, VOL) को पहली लाइन के ठीक नीचे (21px) सेट करें */
         thead tr:nth-child(2) th {
             position: sticky;
-            top: 35px; /* पहली लाइन की ऊंचाई */
+            top: 21px; /* पहली लाइन की ऊंचाई */
             z-index: 11;
+            height: 19px;
+            padding: 2px 1px;
+            font-size: 9.5px;
+            line-height: 1.1;
         }
 
         .itm-bg { background-color: var(--itm-bg) !important; }
@@ -216,18 +284,18 @@
             font-weight: bold; 
             color: white; 
             position: relative; 
-            font-size: 13px;
+            font-size: 11.5px;
         }
 
-        .spot-line-row td { border-top: 3px solid #ff1744 !important; padding-top: 12px !important; }
-        tr:has(+ .spot-line-row) td { padding-bottom: 12px !important; }
+        .spot-line-row td { border-top: 3px solid #ff1744 !important; padding-top: 10px !important; }
+        tr:has(+ .spot-line-row) td { padding-bottom: 10px !important; }
         
         .sr-float-label {
             position: absolute;
             transform: translateX(-50%);
             z-index: 20; white-space: nowrap;
-            padding: 2px 9px; font-size: 11px; font-weight: 900;
-            border-radius: 6px;
+            padding: 1px 7px; font-size: 9.5px; font-weight: 800;
+            border-radius: 5px;
             box-shadow: 0 2px 5px rgba(0,0,0,0.6);
             letter-spacing: 0.2px;
             pointer-events: none;
@@ -243,25 +311,27 @@
             border: 1px solid #ff1744;
         }
 
-                .spot-label {
-            position: absolute; top: -12px; left: 50%; transform: translateX(-50%);
-            background: var(--accent-yellow); color: #000; padding: 2px 8px;
-            font-size: 11px; font-weight: 900; border-radius: 10px; z-index: 5;
+        .spot-label {
+            position: absolute; top: -11px; left: 50%; transform: translateX(-50%);
+            background: var(--accent-yellow); color: #000; padding: 1px 6px;
+            font-size: 9.5px; font-weight: 900; border-radius: 8px; z-index: 5;
             box-shadow: 0 2px 5px rgba(0,0,0,0.5);
+            pointer-events: none;
         }
 
-        .pct-text { font-size: 10px; font-weight: normal; opacity: 0.7; display: block; line-height: 1.1; margin-top: 2px;}
+        .pct-text { font-size: 9px; font-weight: 500; opacity: 0.88; display: block; line-height: 1.1; margin-top: 1px; }
 
         @media (max-width: 900px) {
-            .trading-header { flex-direction: column; align-items: stretch; gap: 10px; padding: 10px; }
-            .stats-group { justify-content: space-between; width: 100%; }
-            .controls-group { justify-content: space-between; width: 100%; overflow-x: auto; padding-bottom: 5px; }
+            .trading-header { flex-direction: column; align-items: stretch; gap: 5px; padding: 5px 10px; }
+            .stats-group { justify-content: space-between; width: 100%; gap: 6px; }
+            .controls-group { justify-content: space-between; width: 100%; overflow-x: auto; padding-bottom: 3px; gap: 6px; }
         }
 
         /* ── MOBILE LAYOUT FIX ── */
         @media (max-width: 768px) {
             body {
-                overflow: auto !important;  /* mobile पर scroll allow */
+                overflow-y: auto !important;  /* mobile पर vertical scroll allow */
+                overflow-x: hidden !important; /* पूरा पेज आड़ा न भागे */
             }
 
             .dashboard-layout {
@@ -272,9 +342,29 @@
 
             #table-container {
                 width: 100% !important;
-                height: 55vh !important;     /* आधी screen table को */
-                overflow: auto !important;
+                height: calc(100vh - 55px) !important; /* डिफ़ॉल्ट: चार्ट बंद होने पर पूरी स्क्रीन */
+                overflow-x: auto !important; /* मोबाइल पर दायें-बायें (Swipe) स्क्रॉल */
+                overflow-y: auto !important;
+                -webkit-overflow-scrolling: touch;
+                overscroll-behavior: contain;
+                position: relative;
                 flex-shrink: 0;
+            }
+
+            body.chart-open #table-container {
+                height: 52vh !important;     /* चार्ट खुलने पर आधी screen table को */
+            }
+
+            /* टेबल को ज़बरदस्ती 100% चौड़ाई में सिकोड़ने के बजाय min-width दें ताकि डेटा ओवरलैप न हो */
+            #table-container table {
+                min-width: 800px !important;
+                width: 100% !important;
+                table-layout: fixed !important;
+            }
+
+            #table-container th, #table-container td {
+                font-size: clamp(9px, 2.2vw, 10.5px) !important;
+                padding: 2px 1px !important;
             }
 
             #drag-resizer {
@@ -283,10 +373,14 @@
 
             #integrated-chart-container {
                 width: 100% !important;       /* पूरी चौड़ाई */
-                height: 45vh !important;      /* बाकी आधी screen chart को */
-                display: flex !important;
+                height: 48vh !important;      /* बाकी आधी screen chart को */
+                display: none !important;     /* डिफ़ॉल्ट रूप से बंद रहेगा */
                 flex-direction: column;
                 flex-shrink: 0;
+            }
+
+            body.chart-open #integrated-chart-container {
+                display: flex !important;    /* चार्ट चालू होने पर ही दिखे */
             }
 
             .integrated-chart-frame {
@@ -295,23 +389,47 @@
                 flex: 1;
             }
 
-            /* Header compact करो mobile पर */
+            /* Header: Flexbox Wrapping & Layout */
             .trading-header {
-                padding: 6px 10px !important;
-                gap: 6px !important;
+                flex-direction: column !important;
+                align-items: stretch !important;
+                flex-wrap: wrap !important;
+                padding: 4px 8px !important;
+                gap: 5px !important;
                 min-height: unset !important;
             }
-            .stats-group { gap: 10px !important; }
-            .stat-item .label { font-size: 9px !important; }
-            .stat-item .value { font-size: 13px !important; }
-            .symbol-val { font-size: 14px !important; }
-            .dropbtn { padding: 5px 10px !important; font-size: 11px !important; }
+            .stats-group {
+                display: flex !important;
+                flex-wrap: wrap !important;
+                gap: 4px 10px !important;
+                justify-content: flex-start !important;
+                width: 100% !important;
+            }
+            .controls-group {
+                display: flex !important;
+                flex-wrap: wrap !important;
+                gap: 4px !important;
+                justify-content: flex-start !important;
+                width: 100% !important;
+                overflow-x: visible !important;
+            }
 
-            /* Symbol buttons compact */
+            /* Fluid Typography clamp() का प्रयोग */
+            .stat-item .label { font-size: clamp(8px, 2vw, 9px) !important; margin-bottom: 0px !important; }
+            .stat-item .value { font-size: clamp(11px, 2.8vw, 13px) !important; }
+            .symbol-val { font-size: clamp(11px, 3vw, 14px) !important; }
+            .dropbtn {
+                padding: 3px clamp(5px, 1.8vw, 8px) !important;
+                font-size: clamp(10px, 2.5vw, 11px) !important;
+                border-radius: 4px !important;
+            }
+
+            /* Symbol buttons compact एवं fluid */
             #sym-btn-NIFTY, #sym-btn-BANKNIFTY,
             #sym-btn-FINNIFTY, #sym-btn-MIDCPNIFTY {
-                padding: 2px 7px !important;
-                font-size: 10px !important;
+                padding: 2px clamp(4px, 1.5vw, 6px) !important;
+                font-size: clamp(9px, 2.2vw, 10.5px) !important;
+                border-radius: 4px !important;
             }
         }
 
@@ -391,19 +509,106 @@
         .dashboard-layout {
             display: flex;
             width: 100%;
-            height: calc(100vh - 80px);
+            height: calc(100vh - 44px);
             overflow: hidden;
             flex-direction: row;
+            flex: 1;
         }
 
         #table-container {
             width: 60%;
+            height: 100%;
             overflow: auto;
+            flex-shrink: 0;
+            position: relative;
+            overscroll-behavior: contain;
+            scrollbar-width: thin;
+            scrollbar-color: #2a2d35 #0f1115;
+        }
+
+        #table-container::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        #table-container::-webkit-scrollbar-track {
+            background: #0f1115;
+        }
+
+        #table-container::-webkit-scrollbar-thumb {
+            background: #2a2d35;
+            border-radius: 4px;
+        }
+
+        #table-container::-webkit-scrollbar-thumb:hover {
+            background: var(--accent-blue);
+        }
+
+        #table-container table {
+            min-width: 700px;
+            width: 100%;
+            table-layout: fixed;
+        }
+
+        /* ── JUMP TO ATM FLOATING BUTTON ── */
+        #jump-to-atm-btn {
+            position: fixed;
+            bottom: 35px;
+            left: 20px;
+            background: rgba(24, 27, 33, 0.94);
+            color: var(--accent-yellow);
+            border: 1px solid rgba(255, 193, 7, 0.45);
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 700;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.7);
+            cursor: pointer;
+            z-index: 100;
+            display: none;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s ease;
+            backdrop-filter: blur(5px);
+        }
+        #jump-to-atm-btn:hover {
+            background: rgba(255, 193, 7, 0.18);
+            border-color: var(--accent-yellow);
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(255, 193, 7, 0.25);
+        }
+
+        /* ── LIVE PULSE INDICATOR ── */
+        .pulse-dot {
+            display: inline-block;
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            margin-left: 4px;
+            vertical-align: middle;
+        }
+        .pulse-dot.live {
+            background: var(--accent-green);
+            box-shadow: 0 0 6px var(--accent-green);
+            animation: livePulse 1.8s infinite;
+        }
+        .pulse-dot.polling {
+            background: var(--accent-yellow);
+            box-shadow: 0 0 5px var(--accent-yellow);
+        }
+        .pulse-dot.offline {
+            background: var(--accent-red);
+        }
+        @keyframes livePulse {
+            0% { transform: scale(0.9); box-shadow: 0 0 0 0 rgba(0, 200, 83, 0.7); }
+            70% { transform: scale(1.1); box-shadow: 0 0 0 5px rgba(0, 200, 83, 0); }
+            100% { transform: scale(0.9); box-shadow: 0 0 0 0 rgba(0, 200, 83, 0); }
         }
 
         /* --- THE DRAG RESIZER --- */
         #drag-resizer {
             width: 8px;
+            height: 100%;
             background: #2a2d35;
             cursor: col-resize; /* माउस ले जाने पर खींचने वाला आइकॉन आएगा */
             z-index: 50;
@@ -411,6 +616,7 @@
             justify-content: center;
             align-items: center;
             transition: background 0.2s;
+            flex-shrink: 0;
         }
         
         #drag-resizer:hover, #drag-resizer.active {
@@ -425,16 +631,20 @@
 
         #integrated-chart-container {
             width: 40%;
+            height: 100%;
             background: var(--bg-dark);
             display: flex;
             flex-direction: column;
             min-width: 0; /* इसे सिकुड़ने की अनुमति देने के लिए */
+            overflow: hidden;
+            flex-grow: 1;
         }
 
         .integrated-chart-frame {
             width: 100%;
             height: 100%;
             border: none;
+            flex: 1;
         }
 
         /* CSS */
@@ -674,50 +884,41 @@
 <div class="trading-header">
     <div class="stats-group">
         <!-- 🔵 Symbol Switcher Buttons -->
-        <div class="stat-item">
-            <span class="label">Symbol</span>
-            <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap;">
+        <div class="stat-item" style="justify-content:center;">
+            <div style="display:flex; gap:3px; align-items:center; flex-wrap:wrap;">
                 <button id="sym-btn-NIFTY" onclick="switchSymbol('NIFTY')" style="
-                    padding:3px 10px; border-radius:5px; font-size:12px; font-weight:700;
+                    padding:2px 8px; border-radius:4px; font-size:11.5px; font-weight:700;
                     cursor:pointer; transition:all 0.2s; border:1.5px solid var(--accent-blue);
                     background:rgba(41,98,255,0.2); color:var(--accent-blue);
                 ">NIFTY</button>
                 <button id="sym-btn-BANKNIFTY" onclick="switchSymbol('BANKNIFTY')" style="
-                    padding:3px 10px; border-radius:5px; font-size:12px; font-weight:700;
+                    padding:2px 8px; border-radius:4px; font-size:11.5px; font-weight:700;
                     cursor:pointer; transition:all 0.2s; border:1.5px solid var(--border-color);
                     background:transparent; color:var(--text-secondary);
                 ">BANKNIFTY</button>
                 <button id="sym-btn-FINNIFTY" onclick="switchSymbol('FINNIFTY')" style="
-                    padding:3px 10px; border-radius:5px; font-size:12px; font-weight:700;
+                    padding:2px 8px; border-radius:4px; font-size:11.5px; font-weight:700;
                     cursor:pointer; transition:all 0.2s; border:1.5px solid var(--border-color);
                     background:transparent; color:var(--text-secondary);
                 ">FINNIFTY</button>
                 <button id="sym-btn-MIDCPNIFTY" onclick="switchSymbol('MIDCPNIFTY')" style="
-                    padding:3px 10px; border-radius:5px; font-size:12px; font-weight:700;
+                    padding:2px 8px; border-radius:4px; font-size:11.5px; font-weight:700;
                     cursor:pointer; transition:all 0.2s; border:1.5px solid var(--border-color);
                     background:transparent; color:var(--text-secondary);
                 ">MIDCPNIFTY</button>
             </div>
             <span class="value symbol-val" id="active-symbol-val" style="display:none;">NIFTY</span>
         </div>
-        <div class="stat-item">
-            <span class="label">Spot Price</span>
-            <span id="header-spot" class="value spot-val">{{ spot|floatformat:2 }}</span>
-        </div>
-        <!-- <div class="stat-item">
-            <span class="label">Expiry</span>
-            <span class="value expiry-val">{{ expiry_date|date:"d-M" }}</span>
-        </div> -->
+        <!-- Spot Price hidden to keep header in 2 compact lines; span preserved for live scripts -->
+        <span id="header-spot" style="display:none;">{{ spot|floatformat:2 }}</span>
         <div class="stat-item">
             <span class="label">Expiry</span>
             <span id="header-expiry" class="value expiry-val">{{ expiry_date|date:"d-M"|default:"-" }}</span>
         </div>
         <div class="stat-item">
-            <span class="label">Last Sync</span>
+            <span class="label">Last Sync <span id="sync-pulse" class="pulse-dot live" title="Live WebSocket Stream Active"></span></span>
             <span id="header-time" class="value sync-val">{{ latest_time|date:"H:i:s" }}</span>
         </div>
-        
-
     </div>
 
     <div class="controls-group">
@@ -742,6 +943,10 @@
             <span id="chartToggleText">📉 Chart: OFF</span>
         </button>
 
+        <!-- ⚡ Synced 3-Way Chart Button (Opens in New Tab) -->
+        <button class="dropbtn" id="syncedChartBtn" onclick="openSyncedChart()" style="border-color: #58a6ff; color: #58a6ff;" title="स्पॉट + CE + PE सिंक चार्ट नए टैब में खोलें">
+            <span>⚡ Synced Chart ↗</span>
+        </button>
 
         <div class="dropdown">
             <button class="dropbtn" onclick="toggleDropdown(event)" style="border-color: var(--accent-red);">
@@ -749,14 +954,17 @@
                 <span style="font-size: 10px;">▼</span>
             </button>
             <div class="dropdown-content">
+                <a id="toolsSyncedChartLink" href="{% url 'synced_chart' %}?symbol={{ data.0.Symbol|default:'NIFTY' }}" target="_blank">
+                    <span>⚡ Synced 3-Way Chart</span> <span style="color: #58a6ff;">3-IN-1 ↗</span>
+                </a>
                 <a href="{% url 'resistance_dashboard' %}" target="_blank"><span>📊 SR Dashboard</span> <span style="color: #64b5f6;">PANEL ↗</span></a>
                 <a href="{% url 'news_page' %}" target="_blank"><span>📰 Market News</span> <span style="color: #f59e0b;">LIVE ↗</span></a>
                 <a href="{% url 'search_dashboard' %}" target="_blank"><span>Search</span> <span style="color: #64b5f6;">OPEN ↗</span></a>
                 <a href="{% url 'stock_dashboard' %}" target="_blank"><span>Market</span> <span style="color: #64b5f6;">ALL ↗</span></a>
-                <a href="{% url 'chart' %}" target="_blank"><span>Chart View</span> <span style="color: #64b5f6;">NIFTY ↗</span></a>
+                <a id="toolsChartLink" href="{% url 'chart' %}?symbol={{ data.0.Symbol|default:'NIFTY' }}" target="_blank"><span>Chart View</span> <span id="toolsChartSymbol" style="color: #64b5f6;">{{ data.0.Symbol|default:'NIFTY' }} ↗</span></a>
                 <a href="{% url 'market_replay' %}" target="_blank" class="replay-link"><span>Market Replay</span> <span>▶ REPLAY</span></a>
 
-                <a href="{% url 'live_trades' %}?symbol={{ data.0.Symbol|default:'NIFTY' }}" target="_blank">
+                <a id="toolsLiveTradesLink" href="{% url 'live_trades' %}?symbol={{ data.0.Symbol|default:'NIFTY' }}" target="_blank">
                     <span>🤖 Live Paper Trades</span> <span style="color: #64b5f6;">BOT ↗</span>
                 </a>
                 <a href="{% url 'trade_journal' %}" target="_blank">
@@ -799,6 +1007,12 @@
             @keyframes spin { to { transform: rotate(360deg); } }
         </style>
     </div>
+    
+    <!-- 🎯 Floating Jump to ATM Quick Button -->
+    <button id="jump-to-atm-btn" onclick="scrollToSpot(true)" title="वर्तमान स्पॉट प्राइस (ATM) पर जाएं">
+        <span>🎯 ATM</span>
+        <span id="atm-badge-price" style="font-family:'Roboto Mono', monospace; font-weight:bold; color:#fff;"></span>
+    </button>
 
     <div id="drag-resizer" style="display: none;"></div>
 
@@ -809,9 +1023,9 @@
 
 <div id="chartModal" class="modal-overlay">
     <div id="movableContent" class="modal-content">
-        <div class="modal-header" id="dragHandle">
-            <span style="font-size: 12px; color: #aaa;">DRAG TO MOVE CHART</span>
-            <button class="close-btn" onclick="closeModalDirect()">X</button>
+        <div class="modal-header" id="dragHandle" style="height: 22px; padding: 1px 8px; min-height: unset; background: #1c2128; border-bottom: 1px solid #30363d; display: flex; align-items: center; justify-content: space-between;">
+            <span style="font-size: 10px; color: #8b949e; font-weight: 600; letter-spacing: 0.5px;">DRAG TO MOVE CHART</span>
+            <button class="close-btn" onclick="closeModalDirect()" style="position: static; width: 18px; height: 18px; font-size: 11px; line-height: 18px; border-radius: 3px; padding: 0; background: #c62828;">✕</button>
         </div>
         <iframe id="chartFrame" class="chart-frame" src=""></iframe>
     </div>
@@ -821,13 +1035,13 @@
     <div id="ltpMovableContent" class="modal-content" style="width: 340px; height: auto; min-width: unset; min-height: unset; resize: none; top: 150px; left: 40%; padding: 0;">
 
         <!-- ── HEADER ── -->
-        <div class="modal-header" id="ltpDragHandle" style="border-radius: 8px 8px 0 0; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #444; background: #222; padding: 8px 10px; cursor: move;">
-            <span style="font-size: 13px; font-weight: bold; color: var(--accent-yellow);">
+        <div class="modal-header" id="ltpDragHandle" style="border-radius: 8px 8px 0 0; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #444; background: #222; padding: 8px 10px; cursor: move; min-height: 40px; box-sizing: border-box; overflow: hidden;">
+            <span style="font-size: 13px; font-weight: bold; color: var(--accent-yellow); white-space: nowrap; flex-shrink: 0; margin-right: 8px;">
                 LTP · <span id="calcOptType"></span>
             </span>
 
             <!-- Minimized info strip (hidden in normal state) -->
-            <span id="ltpMinimizedStrip" style="display:none; align-items:center; gap:6px; flex:1; justify-content:center; font-size:12px; font-weight:bold;">
+            <span id="ltpMinimizedStrip" style="display:none; align-items:center; gap:6px; flex:1 1 auto; min-width:0; justify-content:center; font-size:12px; font-weight:bold; white-space:nowrap; overflow:hidden;">
                 <!-- Current LTP -->
                 <span style="color:#aaa; font-size:10px;">Cur:</span>
                 <span id="ltpHeaderCurLtp" style="color:#ddd; font-size:13px;">-</span>
@@ -845,12 +1059,19 @@
                 <span id="ltpHeaderTgt" style="color:#69f0ae; font-size:13px;">-</span>
             </span>
 
-            <div style="display:flex; gap:4px; align-items:center;">
+            <div style="display:flex; gap:4px; align-items:center; flex-shrink:0; margin-left:8px;">
+                <!-- Chart ON/OFF Toggle Button (visible when minimized) -->
+                <button onclick="toggleLtpMiniChartEnabled()" id="ltpMiniChartToggleBtn"
+                    type="button"
+                    title="चार्ट चालू/बंद करें (Chart ON/OFF)"
+                    style="display:none; background:#161b22; border:1px solid #30363d; color:#58a6ff; height:24px; padding:0 6px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:700; align-items:center; gap:3px; flex-shrink:0;">
+                    📊 <span id="ltpMiniChartToggleLabel">ON</span>
+                </button>
                 <button onclick="toggleLtpMinimize()" id="ltpMinimizeBtn"
                     title="Minimize"
-                    style="background:#333; border:none; color:#ccc; width:24px; height:24px; border-radius:4px; cursor:pointer; font-size:14px; line-height:1; display:flex; align-items:center; justify-content:center;">─</button>
+                    style="background:#333; border:none; color:#ccc; width:24px; height:24px; border-radius:4px; cursor:pointer; font-size:14px; line-height:1; display:flex; align-items:center; justify-content:center; flex-shrink:0;">─</button>
                 <button class="close-btn" onclick="closeLtpModal()"
-                    style="position:static; width:24px; height:24px; display:flex; align-items:center; justify-content:center; font-size:13px;">✕</button>
+                    style="position:static; width:24px; height:24px; display:flex; align-items:center; justify-content:center; font-size:13px; flex-shrink:0;">✕</button>
             </div>
         </div>
 
@@ -938,10 +1159,65 @@
             </div>
         </div><!-- /ltpCalcBody -->
 
+        <!-- ═══ MINI CANDLESTICK CHART (Minimize होने पर दिखता है) ═══ -->
+        <div id="ltpMiniChartWrap" style="display:none; flex-direction:column; width:100%; height:240px; border-top:1px solid #2a2a2a; background:#0d1117; position:relative; border-radius:0 0 8px 8px; overflow:hidden; box-sizing:border-box;">
+            <!-- Chart Controls & Legend Bar -->
+            <div id="ltpMiniChartBar" style="width:100%; height:28px; display:flex; justify-content:space-between; align-items:center; padding:4px 8px; background:#12161f; border-bottom:1px solid #1e2230; flex-shrink:0; font-size:10px; box-sizing:border-box;">
+                <div style="display:flex; gap:6px; align-items:center;">
+                    <span id="ltpMiniChartTitle" style="font-weight:700; color:#58a6ff; font-family:'Roboto Mono',monospace;">— Chart</span>
+                    <span style="font-size:9px; color:#8b949e; background:#161b22; padding:1px 4px; border-radius:3px; border:1px solid #30363d;">1m</span>
 
-    </div>
-</div>
+                    <!-- Quick View Zoom Buttons (1H Focus / Full Day) -->
+                    <div style="display:flex; gap:2px; align-items:center; background:#161b22; padding:1px; border-radius:3px; border:1px solid #30363d;">
+                        <button type="button" onclick="toggleLtpMiniViewMode('recent')" id="ltpViewBtn1H" title="लाइव फोकस (हाल की 50 केंडल्स पूरे चार्ट में)" style="background:#238636; border:none; color:#fff; font-size:9px; padding:1px 4px; cursor:pointer; font-weight:700; border-radius:2px; line-height:1;">1H</button>
+                        <button type="button" onclick="toggleLtpMiniViewMode('day')" id="ltpViewBtnDay" title="पूरा दिन (सुबह से अब तक)" style="background:transparent; border:none; color:#8b949e; font-size:9px; padding:1px 4px; cursor:pointer; font-weight:700; border-radius:2px; line-height:1;">Day</button>
+                    </div>
 
+                    <!-- Quick Height Preset Buttons (S / M / L) -->
+                    <div style="display:flex; gap:2px; align-items:center; background:#161b22; padding:1px; border-radius:3px; border:1px solid #30363d;">
+                        <button type="button" onclick="setLtpMiniChartHeight(170)" id="ltpHBtn170" title="छोटा (170px)" style="background:transparent; border:none; color:#8b949e; font-size:9px; padding:1px 4px; cursor:pointer; font-weight:700; border-radius:2px; line-height:1;">S</button>
+                        <button type="button" onclick="setLtpMiniChartHeight(240)" id="ltpHBtn240" title="मध्यम (240px)" style="background:#238636; border:none; color:#fff; font-size:9px; padding:1px 4px; cursor:pointer; font-weight:700; border-radius:2px; line-height:1;">M</button>
+                        <button type="button" onclick="setLtpMiniChartHeight(340)" id="ltpHBtn340" title="बड़ा (340px)" style="background:transparent; border:none; color:#8b949e; font-size:9px; padding:1px 4px; cursor:pointer; font-weight:700; border-radius:2px; line-height:1;">L</button>
+                    </div>
+                </div>
+                <!-- Visual Legend: SL, Tgt, Est Lines -->
+                <div style="display:flex; gap:6px; align-items:center;">
+                    <span style="color:#ff8a80; display:inline-flex; align-items:center; gap:3px;">
+                        <span style="display:inline-block; width:10px; height:2px; background:#f85149; border-radius:1px;"></span>SL
+                    </span>
+                    <span style="color:#69f0ae; display:inline-flex; align-items:center; gap:3px;">
+                        <span style="display:inline-block; width:10px; height:2px; background:#3fb950; border-radius:1px;"></span>Tgt
+                    </span>
+                    <span style="color:#ffd54f; display:inline-flex; align-items:center; gap:3px;">
+                        <span style="display:inline-block; width:10px; height:2px; background:#ffc107; border-radius:1px;"></span>Est
+                    </span>
+                    <span style="color:#333;">|</span>
+                    <span id="ltpMiniLiveLtp" style="font-size:12px; font-weight:700; color:#fff; font-family:'Roboto Mono',monospace;">—</span>
+                    <span id="ltpMiniPulseDot" class="pulse-dot live" style="margin-left:0; width:6px; height:6px;" title="Live Update"></span>
+                </div>
+            </div>
+            <!-- Chart Canvas -->
+            <div id="ltpMiniChartEl" style="width:100%; height:calc(100% - 28px); flex:1 1 auto; position:relative; overflow:hidden;">
+                <div id="ltpMiniChartMsg" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#888;font-size:11px;pointer-events:none;display:none; z-index:5; white-space:nowrap;">⏳ Upstox से लोड हो रहा है...</div>
+            </div>
+
+            <!-- ⤡ Draggable Resize Grip Handle (Bottom-Right) -->
+            <div id="ltpMiniResizeGrip"
+                title="चार्ट को खींचकर रिसाइज करें (Drag to Resize)"
+                style="position:absolute; right:1px; bottom:1px; width:16px; height:16px; cursor:nwse-resize; display:flex; align-items:flex-end; justify-content:flex-end; padding:2px; color:#6e7681; user-select:none; z-index:15; pointer-events:auto;">
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" style="opacity:0.7;">
+                    <circle cx="8" cy="8" r="1.2"/>
+                    <circle cx="8" cy="4.5" r="1.2"/>
+                    <circle cx="4.5" cy="8" r="1.2"/>
+                    <circle cx="8" cy="1" r="1.2"/>
+                    <circle cx="4.5" cy="4.5" r="1.2"/>
+                    <circle cx="1" cy="8" r="1.2"/>
+                </svg>
+            </div>
+        </div>
+
+    </div><!-- /ltpMovableContent -->
+</div><!-- /ltpCalcModal -->
 
 
 
@@ -1039,6 +1315,9 @@ function loadColumnPreferences() {
 function fixDashboardLayout() {
     const header  = document.querySelector('.trading-header');
     const layout  = document.querySelector('.dashboard-layout');
+    const tableEl = document.getElementById('table-container');
+    const chartEl = document.getElementById('integrated-chart-container');
+    const resizer = document.getElementById('drag-resizer');
     const isMobile = window.innerWidth <= 768;
 
     if (!header || !layout) return;
@@ -1046,27 +1325,78 @@ function fixDashboardLayout() {
     const headerH = header.getBoundingClientRect().height;
     const vh = window.innerHeight;
 
-    if (isMobile) {
-        // Mobile: body scroll allow, layout height auto
-        document.body.style.overflow = 'auto';
-        layout.style.height = 'auto';
+    if (chartVisible) {
+        document.body.classList.add('chart-open');
+    } else {
+        document.body.classList.remove('chart-open');
+    }
 
-        const tableEl = document.getElementById('table-container');
-        const chartEl = document.getElementById('integrated-chart-container');
-        const chartVisible_ = chartEl && chartEl.style.display !== 'none';
+    if (isMobile) {
+        // Mobile
+        if (chartVisible) {
+            document.body.style.overflow = 'auto';
+            layout.style.height = 'auto';
+            layout.style.flexDirection = 'column';
+            if (tableEl) {
+                tableEl.style.width  = '100%';
+                tableEl.style.height = '52vh';
+            }
+            if (chartEl) {
+                chartEl.style.width  = '100%';
+                chartEl.style.height = '48vh';
+                chartEl.style.display = 'flex';
+            }
+        } else {
+            // Chart OFF on mobile: table takes full remaining screen height
+            document.body.style.overflow = 'hidden';
+            const availH = Math.max(300, vh - headerH) + 'px';
+            layout.style.height = availH;
+            layout.style.flexDirection = 'column';
+            if (tableEl) {
+                tableEl.style.width  = '100%';
+                tableEl.style.height = '100%';
+            }
+            if (chartEl) {
+                chartEl.style.display = 'none';
+            }
+        }
+        if (resizer) resizer.style.display = 'none';
+    } else {
+        // Desktop: fixed height = viewport - header, table और chart दोनों 100% height लेंगे
+        document.body.style.overflow = 'hidden';
+        const availH = Math.max(250, vh - headerH) + 'px';
+        layout.style.height = availH;
+        layout.style.flexDirection = 'row';
 
         if (tableEl) {
-            tableEl.style.width  = '100%';
-            tableEl.style.height = chartVisible_ ? '55vh' : `${vh - headerH - 2}px`;
+            tableEl.style.height = '100%';
+            if (chartVisible) {
+                if (!tableEl.style.width || tableEl.style.width === '100%') {
+                    tableEl.style.width = '60%';
+                }
+            } else {
+                tableEl.style.width = '100%';
+            }
         }
-        if (chartEl && chartVisible_) {
-            chartEl.style.width  = '100%';
-            chartEl.style.height = '45vh';
+        if (chartEl) {
+            chartEl.style.height = '100%';
+            if (chartVisible) {
+                chartEl.style.display = 'flex';
+                if (!chartEl.style.width || chartEl.style.width === '100%') {
+                    chartEl.style.width = '40%';
+                }
+            } else {
+                chartEl.style.display = 'none';
+            }
         }
-    } else {
-        // Desktop: fixed height = viewport - header
-        document.body.style.overflow = 'hidden';
-        layout.style.height = `${vh - headerH}px`;
+        if (resizer) {
+            if (chartVisible) {
+                resizer.style.display = 'flex';
+                resizer.style.height = '100%';
+            } else {
+                resizer.style.display = 'none';
+            }
+        }
     }
 }
 
@@ -1127,32 +1457,82 @@ function addSRLabelsToLine() {
         tableContainer.appendChild(label);
     }
 
-    if (resEl) placeCenterLabel('R: ' + resEl.innerText.trim(), 'res-line-label', ceCenter);
-    if (supEl) placeCenterLabel('S: ' + supEl.innerText.trim(), 'sup-line-label', peCenter);
+    if (resEl) {
+        const rText = resEl.innerText.replace(/\s*\(Case\s*\d+\)/gi, '').trim();
+        placeCenterLabel('R: ' + rText, 'res-line-label', ceCenter);
+    }
+    if (supEl) {
+        const sText = supEl.innerText.replace(/\s*\(Case\s*\d+\)/gi, '').trim();
+        placeCenterLabel('S: ' + sText, 'sup-line-label', peCenter);
+    }
 }
 
-function scrollToSpot() {
+let _initialSpotScrolled = false;
+
+function scrollToSpot(smooth = true) {
     const spotRow = document.querySelector('.spot-line-row');
-    if (spotRow) { spotRow.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    if (spotRow) {
+        spotRow.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'center' });
+        setTimeout(checkAtmVisibility, 350);
+    }
+}
+
+function checkAtmVisibility() {
+    const spotRow = document.querySelector('.spot-line-row');
+    const tableContainer = document.getElementById('table-container');
+    const jumpBtn = document.getElementById('jump-to-atm-btn');
+    if (!spotRow || !tableContainer || !jumpBtn) return;
+
+    const spotText = document.getElementById('header-spot')?.innerText;
+    const badgePrice = document.getElementById('atm-badge-price');
+    if (badgePrice && spotText && spotText !== '...') {
+        badgePrice.innerText = spotText;
+    }
+
+    const cRect = tableContainer.getBoundingClientRect();
+    const rRect = spotRow.getBoundingClientRect();
+
+    // अगर स्पॉट रो कंटेनर के दृश्यमान हिस्से से बाहर है तो बटन दिखाओ
+    const isVisible = (rRect.top >= cRect.top + 30 && rRect.bottom <= cRect.bottom - 30);
+    if (!isVisible) {
+        jumpBtn.style.display = 'inline-flex';
+    } else {
+        jumpBtn.style.display = 'none';
+    }
 }
 
 // --- CHART MODAL FUNCTIONS ---
+let _chartModalSyncTimer = null;
+
 function openChart(symbol, strike, type) {
     const modal = document.getElementById('chartModal');
     const iframe = document.getElementById('chartFrame');
     
     let url = "";
+    const expiryVal = document.getElementById('hidden-expiry-iso')?.value ||
+                      document.getElementById('hidden-expiry-date')?.getAttribute('data-iso') ||
+                      document.getElementById('hidden-expiry-date')?.value || '';
     if (type === 'oi') {
-        url = `/chart/view/oi/?symbol=${symbol}&strike=${strike}`;
+        url = `/chart/view/oi/?symbol=${symbol}&strike=${strike}&expiry=${encodeURIComponent(expiryVal)}`;
+        if (modalContent) { modalContent.style.width = '520px'; modalContent.style.height = '400px'; }
     } else if (type === 'coi') {
-        url = `/chart/view/coi/?symbol=${symbol}&strike=${strike}`;
+        url = `/chart/view/coi/?symbol=${symbol}&strike=${strike}&expiry=${encodeURIComponent(expiryVal)}`;
+        if (modalContent) { modalContent.style.width = '520px'; modalContent.style.height = '400px'; }
     } else if (type === 'ltp') {
-        // यह आपके नए LTP चार्ट का URL जनरेट करेगा
-        url = `/chart/view/ltp/?symbol=${symbol}&strike=${strike}`; 
+        // LTP चार्ट में expiry भी pass करें और CE+PE side-by-side के लिए चौड़ा साइज दें
+        url = `/chart/view/ltp/?symbol=${symbol}&strike=${strike}&expiry=${encodeURIComponent(expiryVal)}`; 
+        if (modalContent) { modalContent.style.width = '840px'; modalContent.style.height = '480px'; }
     }
     
     iframe.src = url;
     modal.style.display = 'flex';
+
+    // 🟢 LTP चार्ट मॉडल खुला रहने पर हर 1.5s में टेबल के लाइव टिक्स भेजें
+    if (type === 'ltp') {
+        if (_chartModalSyncTimer) clearInterval(_chartModalSyncTimer);
+        setTimeout(syncLtpChartModalFromTable, 600);
+        _chartModalSyncTimer = setInterval(syncLtpChartModalFromTable, 1500);
+    }
 }
 
 const modalContent = document.getElementById("movableContent");
@@ -1161,7 +1541,11 @@ let isDragging = false, offset = [0, 0];
 dragHandle.addEventListener('mousedown', function(e) { isDragging = true; offset = [modalContent.offsetLeft - e.clientX, modalContent.offsetTop - e.clientY]; }, true);
 document.addEventListener('mouseup', function() { isDragging = false; }, true);
 document.addEventListener('mousemove', function(e) { if (isDragging) { modalContent.style.left = (e.clientX + offset[0]) + 'px'; modalContent.style.top = (e.clientY + offset[1]) + 'px'; } }, true);
-function closeModalDirect() { document.getElementById('chartModal').style.display = 'none'; document.getElementById('chartFrame').src = ''; }
+function closeModalDirect() {
+    if (_chartModalSyncTimer) { clearInterval(_chartModalSyncTimer); _chartModalSyncTimer = null; }
+    document.getElementById('chartModal').style.display = 'none';
+    document.getElementById('chartFrame').src = '';
+}
 
 // === LTP CALCULATOR LOGIC ===
 let activeLtpData = { ltp: 0, delta: 0, spot: 0, symbol: 'NIFTY', strike: 0, optType: 'CE' };
@@ -1199,7 +1583,8 @@ function openLtpCalculator(optType, currentLtp, delta, currentSpot, symbol, stri
     const curLtpEl = document.getElementById('ltpHeaderCurLtp');
     if (curLtpEl) curLtpEl.textContent = activeLtpData.ltp > 0 ? activeLtpData.ltp.toFixed(2) : '-';
 
-    // BUG FIX: अगर minimize था तो restore करें
+    // BUG FIX: अगर minimize था तो restore करें और पुराना चार्ट हटाएं
+    destroyLtpMiniChart();
     if (ltpIsMinimized) {
         ltpIsMinimized = false;
         const body  = document.getElementById('ltpCalcBody');
@@ -1219,28 +1604,78 @@ function openLtpCalculator(optType, currentLtp, delta, currentSpot, symbol, stri
 function closeLtpModal() {
     document.getElementById('ltpCalcModal').style.display = 'none';
     stopAutoLtp();
+    destroyLtpMiniChart();
     ltpIsMinimized = false; // reset state
+    const body  = document.getElementById('ltpCalcBody');
+    const btn   = document.getElementById('ltpMinimizeBtn');
+    const strip = document.getElementById('ltpMinimizedStrip');
+    if (body)  body.style.display  = 'block';
+    if (btn)   { btn.textContent = '─'; btn.title = 'Minimize'; }
+    if (strip) strip.style.display = 'none';
+    document.getElementById('ltpMovableContent').style.width = '340px';
+}
+
+// ── Mini Chart Cleanup Helper ─────────────────────────────────────
+function destroyLtpMiniChart() {
+    const chartWrap = document.getElementById('ltpMiniChartWrap');
+    if (chartWrap) chartWrap.style.display = 'none';
+    if (ltpMiniResizeObserver) {
+        try { ltpMiniResizeObserver.disconnect(); } catch(e) {}
+        ltpMiniResizeObserver = null;
+    }
+    if (ltpMiniChart) {
+        try { ltpMiniChart.remove(); } catch(e) {}
+        ltpMiniChart        = null;
+        ltpMiniCandleSeries = null;
+        ltpMiniCurrentBar   = null;
+        ltpMiniPriceLines   = { sl: null, tgt: null, est: null };
+    }
 }
 
 // ── Minimize / Restore ────────────────────────────────────────────
 let ltpIsMinimized = false;
 function toggleLtpMinimize() {
     ltpIsMinimized = !ltpIsMinimized;
-    const body    = document.getElementById('ltpCalcBody');
-    const btn     = document.getElementById('ltpMinimizeBtn');
-    const strip   = document.getElementById('ltpMinimizedStrip');
+    const body      = document.getElementById('ltpCalcBody');
+    const btn       = document.getElementById('ltpMinimizeBtn');
+    const strip     = document.getElementById('ltpMinimizedStrip');
+    const chartWrap = document.getElementById('ltpMiniChartWrap');
 
     if (ltpIsMinimized) {
         body.style.display   = 'none';
         btn.textContent      = '▢';
         btn.title            = 'Restore';
         if (strip) strip.style.display = 'flex';
-        document.getElementById('ltpMovableContent').style.width = '440px'; // Cur+Est+SL+Tgt सब fit
+
+        ltpMiniSymbol  = activeLtpData.symbol || activeSymbol || 'NIFTY';
+        ltpMiniStrike  = activeLtpData.strike || 0;
+        ltpMiniOptType = activeLtpData.optType || 'PE';
+
+        // Chart title update
+        const titleEl = document.getElementById('ltpMiniChartTitle');
+        if (titleEl) titleEl.textContent = `${ltpMiniSymbol} ${ltpMiniStrike} ${ltpMiniOptType}`;
+
+        // Read existing SL / Target / Est LTP from DOM
+        const slText  = document.getElementById('ltpHeaderSl')?.textContent || document.getElementById('ltpSlLtp')?.textContent;
+        const tgtText = document.getElementById('ltpHeaderTgt')?.textContent || document.getElementById('ltpTgtLtp')?.textContent;
+        const estText = document.getElementById('ltpHeaderLtp')?.textContent || document.getElementById('calcResultLtp')?.textContent;
+        _miniSl  = parseFloat(slText)  || 0;
+        _miniTgt = parseFloat(tgtText) || 0;
+        _miniEst = parseFloat(estText) || 0;
+
+        // Apply Chart ON/OFF & Resize State
+        applyLtpMiniChartState();
     } else {
         body.style.display   = 'block';
         btn.textContent      = '─';
         btn.title            = 'Minimize';
         if (strip) strip.style.display = 'none';
+
+        const toggleBtn = document.getElementById('ltpMiniChartToggleBtn');
+        if (toggleBtn) toggleBtn.style.display = 'none';
+
+        // ── Mini Chart: Hide & Destroy ──
+        destroyLtpMiniChart();
         document.getElementById('ltpMovableContent').style.width = '340px';
     }
 }
@@ -1251,6 +1686,14 @@ function updateHeaderLtp(value, color) {
     if (el) {
         el.textContent = value;
         el.style.color = color || '#fff';
+    }
+    // Mini Chart: Est. LTP line update
+    if (ltpIsMinimized && ltpMiniCandleSeries) {
+        const estVal = parseFloat(value) || 0;
+        if (estVal > 0) {
+            _miniEst = estVal;
+            redrawLtpMiniLines();
+        }
     }
 }
 
@@ -1274,6 +1717,16 @@ function updateSlTgt(slStrike, slRev, tgtStrike, tgtRev, slLtp, tgtLtp) {
         if (hdrTgt) hdrTgt.textContent = tgtLtp != null ? tgtLtp : '–';
 
         panel.style.display = 'block';
+
+        // ── Mini Chart: SL/Target lines update ──
+        if (ltpIsMinimized && ltpMiniCandleSeries) {
+            const estVal = parseFloat(document.getElementById('calcResultLtp')?.textContent) || 0;
+            setLtpMiniLines(
+                parseFloat(slLtp)  || 0,
+                parseFloat(tgtLtp) || 0,
+                estVal
+            );
+        }
     } else {
         if (hdrSl) hdrSl.textContent = '–';
         if (hdrTgt) hdrTgt.textContent = '–';
@@ -1401,9 +1854,19 @@ function fetchAutoLtp(strike) {
             // SL / Target update
             updateSlTgt(data.sl_strike, data.sl_reversal, data.tgt_strike, data.tgt_reversal, data.sl_ltp, data.tgt_ltp);
 
+            // ── Mini Chart: Live Candle Update ──
+            if (ltpIsMinimized && ltpMiniCandleSeries && data.current_ltp) {
+                const liveL = parseFloat(data.current_ltp);
+                updateLtpMiniCandle(liveL);
+                // Live LTP display in chart title bar
+                const liveLtpEl = document.getElementById('ltpMiniLiveLtp');
+                if (liveLtpEl) liveLtpEl.textContent = liveL.toFixed(2);
+            }
+
             const now = new Date();
             document.getElementById('autoLiveStatus').textContent =
                 `✅ Updated ${now.getHours()}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+
 
         })
         .catch(() => {
@@ -1427,10 +1890,13 @@ let chartVisible = false;
 let activeSymbol = 'NIFTY'; // 🔵 current selected symbol
 let originalChartUrl = "{% url 'dashboard_chart' %}?symbol=" + activeSymbol;
 
-// पेज लोड होने पर चार्ट का ओरिजिनल URL सेव कर लें
-window.addEventListener('DOMContentLoaded', () => {
-    loadColumnPreferences();
-});
+// ⚡ Open Synced 3-Way Chart in New Tab
+function openSyncedChart() {
+    const sym = activeSymbol || 'NIFTY';
+    const expiryVal = document.getElementById('hidden-expiry-date')?.value || '';
+    const url = "{% url 'synced_chart' %}?symbol=" + encodeURIComponent(sym) + "&expiry=" + encodeURIComponent(expiryVal);
+    window.open(url, '_blank');
+}
 
 // 1. Chart ON/OFF Function
 function toggleChart() {
@@ -1445,6 +1911,7 @@ function toggleChart() {
     chartVisible = !chartVisible;
     
     if (chartVisible) {
+        document.body.classList.add('chart-open');
         chartContainer.style.display = 'flex';
         btn.style.borderColor = 'var(--accent-green)';
         btnText.innerHTML = '📈 Chart: ON';
@@ -1453,25 +1920,29 @@ function toggleChart() {
         }
 
         if (isMobile) {
-            // Mobile: chart नीचे, table ऊपर — दोनों 100% width
+            // Mobile: chart नीचे, table ऊपर
             tableContainer.style.width  = '100%';
-            tableContainer.style.height = '55vh';
+            tableContainer.style.height = '52vh';
             chartContainer.style.width  = '100%';
-            chartContainer.style.height = '45vh';
-            resizer.style.display = 'none';  // mobile पर resizer नहीं
+            chartContainer.style.height = '48vh';
+            if (resizer) resizer.style.display = 'none';
         } else {
-            // Desktop: side-by-side
-            resizer.style.display = 'flex';
+            // Desktop: side-by-side, 100% full height
+            if (resizer) {
+                resizer.style.display = 'flex';
+                resizer.style.height = '100%';
+            }
             tableContainer.style.width  = '60%';
-            tableContainer.style.height = '';
+            tableContainer.style.height = '100%';
             chartContainer.style.width  = '40%';
-            chartContainer.style.height = '';
+            chartContainer.style.height = '100%';
         }
     } else {
+        document.body.classList.remove('chart-open');
         chartContainer.style.display = 'none';
-        resizer.style.display = 'none';
+        if (resizer) resizer.style.display = 'none';
         tableContainer.style.width  = '100%';
-        tableContainer.style.height = isMobile ? '' : '';
+        tableContainer.style.height = '100%';
         btn.style.borderColor = 'var(--text-secondary)';
         btnText.innerHTML = '📉 Chart: OFF';
         if (iframeChart) {
@@ -1480,8 +1951,8 @@ function toggleChart() {
     }
     setTimeout(() => {
         fixTableColspans();
-        fixDashboardLayout();  // mobile layout height recalculate
-    }, 100);
+        fixDashboardLayout();
+    }, 50);
 }
 
 
@@ -1524,14 +1995,23 @@ document.addEventListener('mouseup', function(e) {
 window.addEventListener('DOMContentLoaded', () => {
     loadColumnPreferences();
     refreshData();
+    const tc = document.getElementById('table-container');
+    if (tc) {
+        tc.addEventListener('scroll', checkAtmVisibility, { passive: true });
+    }
 });
 
 
 
-// ── Symbol Switcher ────────────────────────────────────────
 function switchSymbol(sym) {
     if (sym === activeSymbol) return;
     activeSymbol = sym;
+
+    // अगर LTP modal खुला है तो उसे बंद करें ताकि symbol mix न हो
+    const ltpModal = document.getElementById('ltpCalcModal');
+    if (ltpModal && ltpModal.style.display !== 'none') {
+        closeLtpModal();
+    }
 
     // 🔵 सभी buttons inactive करो
     ['NIFTY','BANKNIFTY','FINNIFTY','MIDCPNIFTY'].forEach(s => {
@@ -1557,9 +2037,20 @@ function switchSymbol(sym) {
     const iframeChart = document.getElementById('mainChartFrame');
     if (iframeChart && chartVisible) iframeChart.src = originalChartUrl;
 
+    // Tools Menu लिंक्स को भी नए symbol के साथ अपडेट करें
+    const toolsChartLink = document.getElementById('toolsChartLink');
+    const toolsChartSymbol = document.getElementById('toolsChartSymbol');
+    const toolsLiveTradesLink = document.getElementById('toolsLiveTradesLink');
+    const toolsSyncedChartLink = document.getElementById('toolsSyncedChartLink');
+    if (toolsChartLink) toolsChartLink.href = "{% url 'chart' %}?symbol=" + sym;
+    if (toolsChartSymbol) toolsChartSymbol.textContent = sym + " ↗";
+    if (toolsLiveTradesLink) toolsLiveTradesLink.href = "{% url 'live_trades' %}?symbol=" + sym;
+    if (toolsSyncedChartLink) toolsSyncedChartLink.href = "{% url 'synced_chart' %}?symbol=" + sym;
+
     // ETag reset (naya data force-fetch)
     _tableEtag = null;
     stopPolling();
+    if (_abortController) { _abortController.abort(); _abortController = null; }
     _refreshInFlight = false;
 
     // spot/expiry/time reset
@@ -1568,13 +2059,16 @@ function switchSymbol(sym) {
     document.getElementById('header-expiry').innerText = '...';
     document.getElementById('table-container').innerHTML = '<div style="text-align:center;padding:40px;color:#666;">Loading ' + sym + ' data...</div>';
 
+    _initialSpotScrolled = false;
+    const jumpBtn = document.getElementById('jump-to-atm-btn');
+    if (jumpBtn) jumpBtn.style.display = 'none';
+
     refreshData();
     if (!isSocketConnected) startPolling();
     console.log(`🔄 Switched to ${sym}`);
 }
 
 window.addEventListener('load', () => {
-    scrollToSpot();
     addSRLabelsToLine();
 });
 
@@ -1589,7 +2083,7 @@ let isSocketConnected = false;
 
 // 1. डेटा फेच करने वाला फंक्शन
 function refreshData() {
-    if (_refreshInFlight || document.hidden) return;
+    if (_refreshInFlight) return;  // FIX (BUG 2): document.hidden check हटाया — Tab hidden रहने पर भी WebSocket update आ सकता है
     _refreshInFlight = true;
 
     if (_abortController) _abortController.abort();
@@ -1617,21 +2111,47 @@ function refreshData() {
         const resStatus = document.getElementById('hidden-res-status')?.value;
         const supStrike = document.getElementById('hidden-sup-strike')?.value;
         const supStatus = document.getElementById('hidden-sup-status')?.value;
+        const resEntry  = document.getElementById('hidden-res-entry')?.value;
+        const supEntry  = document.getElementById('hidden-sup-entry')?.value;
+        const caseNo    = document.getElementById('hidden-scenario-no')?.value;
+        const finalView = document.getElementById('hidden-final-view')?.value;
         const newExpiry = document.getElementById('hidden-expiry-date')?.value;
         
         if(newSpot) document.getElementById('header-spot').innerText = newSpot;
         if(newTime) document.getElementById('header-time').innerText = newTime;
         if(newExpiry) document.getElementById('header-expiry').innerText = newExpiry;
-        if(resStrike) {
-            document.getElementById('header-res').innerHTML = `${resStrike} <span style="font-size: 10px; opacity: 0.8; font-weight: normal;">[${resStatus}]</span>`;
+
+        const cleanResStatus = (resStatus || '').replace(/\s*\(Case\s*\d+\)/gi, '').trim();
+        const cleanSupStatus = (supStatus || '').replace(/\s*\(Case\s*\d+\)/gi, '').trim();
+
+        if(resStrike && document.getElementById('header-res')) {
+            document.getElementById('header-res').innerHTML = `${resStrike} <span style="font-size: 10px; opacity: 0.8; font-weight: normal;">[${cleanResStatus}]</span>`;
         }
-        if(supStrike) {
-            document.getElementById('header-sup').innerHTML = `${supStrike} <span style="font-size: 10px; opacity: 0.8; font-weight: normal;">[${supStatus}]</span>`;
+        if(supStrike && document.getElementById('header-sup')) {
+            document.getElementById('header-sup').innerHTML = `${supStrike} <span style="font-size: 10px; opacity: 0.8; font-weight: normal;">[${cleanSupStatus}]</span>`;
         }
         fixTableColspans();
         setTimeout(() => { addSRLabelsToLine(); }, 50);
         // IV और TV calculate करो
         calculateIVandTV();
+
+        // ── LTP Mini Chart Live Tick Sync from Table ──
+        if (ltpIsMinimized && ltpMiniCandleSeries && ltpMiniStrike > 0) {
+            updateMiniChartFromTable();
+        }
+        // ── Strike Price Chart Modal Live Tick Sync ──
+        syncLtpChartModalFromTable();
+
+        // 🎯 Auto-Scroll to ATM on initial load
+        if (!_initialSpotScrolled) {
+            setTimeout(() => {
+                scrollToSpot(false);
+                _initialSpotScrolled = true;
+                checkAtmVisibility();
+            }, 100);
+        } else {
+            checkAtmVisibility();
+        }
     })
     .catch(err => {
         _refreshInFlight = false;
@@ -1639,8 +2159,19 @@ function refreshData() {
     });
 }
 
+let _wsReconnectTimer = null;
+
 // 2. WebSocket कनेक्शन सेटअप
 function connectWebSocket() {
+    if (_wsReconnectTimer) {
+        clearTimeout(_wsReconnectTimer);
+        _wsReconnectTimer = null;
+    }
+
+    if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+        return;
+    }
+
     // HTTP के लिए 'ws://' और HTTPS के लिए 'wss://' का इस्तेमाल करें
     const protocol = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
     const wsUrl = protocol + window.location.host + '/ws/options/';
@@ -1650,29 +2181,55 @@ function connectWebSocket() {
     socket.onopen = function(e) {
         console.log('✅ WebSocket Connected!');
         isSocketConnected = true;
+        if (_wsReconnectTimer) {
+            clearTimeout(_wsReconnectTimer);
+            _wsReconnectTimer = null;
+        }
+        const pulse = document.getElementById('sync-pulse');
+        if (pulse) {
+            pulse.className = 'pulse-dot live';
+            pulse.title = 'Live WebSocket Stream Active';
+        }
         stopPolling(); // अगर WebSocket कनेक्ट हो गया है, तो Polling बंद कर दें
     };
 
     socket.onmessage = function(e) {
         const data = JSON.parse(e.data);
         // 🔵 सिर्फ उस symbol का update लो जो अभी active है
-        if (data.message === "UPDATE_NOW" && data.symbol === activeSymbol) {
+        if ((data.message === "UPDATE_NOW" || data.message === "SR_UPDATE") && data.symbol === activeSymbol) {
             console.log(`⚡ Instant Update Triggered for ${activeSymbol}`);
             refreshData();
+        } else if (data.message === "TICK" && data.symbol === activeSymbol) {
+            if (data.spot_price) {
+                const sEl = document.getElementById('header-spot');
+                if (sEl) sEl.innerText = Number(data.spot_price).toFixed(1);
+            }
+            syncLtpChartModalFromTable();
         }
     };
 
     socket.onclose = function(e) {
         console.warn('⚠️ WebSocket Disconnected. Switching to Backup Polling...');
         isSocketConnected = false;
+        const pulse = document.getElementById('sync-pulse');
+        if (pulse) {
+            pulse.className = 'pulse-dot polling';
+            pulse.title = 'Backup Polling (5s)';
+        }
         startPolling(); // सॉकेट बंद होने पर 5 सेकंड वाली पोलिंग फिर से चालू करें
         
-        // 5 सेकंड बाद दोबारा कनेक्ट करने की कोशिश करें
-        setTimeout(connectWebSocket, 5000);
+        // 5 सेकंड बाद दोबारा कनेक्ट करने की कोशिश करें (debounced)
+        if (_wsReconnectTimer) clearTimeout(_wsReconnectTimer);
+        _wsReconnectTimer = setTimeout(connectWebSocket, 5000);
     };
 
     socket.onerror = function(err) {
         console.error('❌ WebSocket Error:', err);
+        const pulse = document.getElementById('sync-pulse');
+        if (pulse) {
+            pulse.className = 'pulse-dot offline';
+            pulse.title = 'Connection Error';
+        }
         socket.close(); // यह onclose ट्रिगर करेगा जिससे बैकअप पोलिंग चालू हो जाएगी
     };
 }
@@ -1687,8 +2244,6 @@ function startPolling() {
 
 function stopPolling() {
     if (_pollTimer) { clearInterval(_pollTimer); _pollTimer = null; }
-    if (_abortController) { _abortController.abort(); _abortController = null; }
-    _refreshInFlight = false;
 }
 
 // 4. Tab Visibility हैडलर
@@ -1712,6 +2267,7 @@ function stopPolling() {
 
 // === इनिशियलाइज़ करें ===
 connectWebSocket(); // सबसे पहले WebSocket कनेक्ट करने की कोशिश करें
+refreshData(); // ✅ Page load पर तुरंत डेटा फेच करें
 
 
 // ==========================================
@@ -1759,7 +2315,7 @@ function calculateIVandTV() {
 window.addEventListener('DOMContentLoaded', () => { setTimeout(calculateIVandTV, 800); });
 
 // ==========================================
-// --- DROPDOWN CLICK LOGIC (Hover Fix) ---
+// --- DROPDOWN CLICK LOGIC (Hover Fix & Outside Dismiss) ---
 // ==========================================
 
 function toggleDropdown(event) {
@@ -1768,7 +2324,7 @@ function toggleDropdown(event) {
     
     // जिस बटन पर क्लिक हुआ, उसके आगे वाले मेनू को चुनें
     const currentMenu = event.currentTarget.nextElementSibling;
-    const isCurrentlyOpen = currentMenu.classList.contains('show');
+    const isCurrentlyOpen = currentMenu && currentMenu.classList.contains('show');
 
     // पहले सभी खुले हुए मेनू को बंद करें (ताकि एक बार में एक ही मेनू खुले)
     closeAllDropdowns();
@@ -1786,11 +2342,39 @@ function closeAllDropdowns() {
     }
 }
 
-// अगर यूजर स्क्रीन पर कहीं भी (मेनू के बाहर) क्लिक करे, तो मेनू बंद कर दें
+// अगर यूजर स्क्रीन पर कहीं भी (मेनू के बाहर या Tools Menu लिंक पर) क्लिक करे, तो मेनू बंद कर दें
 window.addEventListener('click', function(event) {
-    // चेक करें कि क्लिक ड्रॉपडाउन के 'अंदर' तो नहीं हुआ है?
+    // 1. अगर Tools Menu के किसी लिंक (a) पर क्लिक हुआ है, तो तुरंत मेनू बंद करें
+    if (event.target.closest('.dropdown-content a')) {
+        closeAllDropdowns();
+        notifyChartCloseViewMenu();
+        return;
+    }
+
+    // 2. चेक करें कि क्लिक ड्रॉपडाउन के 'अंदर' (जैसे Columns के चेकबॉक्स) तो नहीं हुआ है?
     // इससे Columns के चेकबॉक्स क्लिक करने पर मेनू बंद नहीं होगा।
-    if (!event.target.closest('.dropdown')) {
+    if (event.target.closest('.dropdown')) {
+        return;
+    }
+
+    // 3. बाहर कहीं भी (Option Chain टेबल, हेडर, बैकग्राउंड आदि) क्लिक हुआ, तो सारे ड्रॉपडाउन बंद करें
+    closeAllDropdowns();
+    notifyChartCloseViewMenu();
+});
+
+// Integrated Chart iframe को View मेनू बंद करने का सुरक्षित संदेश भेजें
+function notifyChartCloseViewMenu() {
+    try {
+        const iframe = document.getElementById('mainChartFrame');
+        if (iframe && iframe.contentWindow) {
+            iframe.contentWindow.postMessage({ type: 'CLOSE_CHART_VIEW_MENU' }, '*');
+        }
+    } catch (e) {}
+}
+
+// जब चार्ट आईफ्रेम में क्लिक हो, तो यहाँ के खुले ड्रॉपडाउन बंद करने का संदेश सुनें
+window.addEventListener('message', function(e) {
+    if (e.data && e.data.type === 'CLOSE_DASHBOARD_DROPDOWNS') {
         closeAllDropdowns();
     }
 });
@@ -1799,31 +2383,904 @@ window.addEventListener('click', function(event) {
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
         stopPolling();
+        // In-flight request cancel करो ताकि background में bandwidth waste न हो
+        if (_abortController) { _abortController.abort(); _abortController = null; }
+        _refreshInFlight = false;
     } else {
-        refreshData();   // तुरंत एक refresh
-        startPolling();  // फिर interval resume
+        // FIX (BUG 4): Tab visible होने पर हमेशा data fetch करो
+        // setTimeout(50ms) ताकि browser visibilitychange settle हो जाए
+        setTimeout(refreshData, 50);
+        // Polling सिर्फ तब चालू करो जब WebSocket down हो
+        if (!isSocketConnected) startPolling();
     }
 });
+
 
 // Page unload पर cleanly cancel करो (Broken pipe fix)
 window.addEventListener('beforeunload', stopPolling);
 
 startPolling();
 
+
+// ═══════════════════════════════════════════════════════════════
+//  LTP MINI CHART — Minimize State में Candlestick Chart
+//  Option LTP data (DB) + Live update (Auto-LTP interval) +
+//  SL / Target / Est LTP horizontal lines
+// ═══════════════════════════════════════════════════════════════
+
+let ltpMiniChart        = null;
+let ltpMiniCandleSeries = null;
+let ltpMiniPriceLines   = { sl: null, tgt: null, est: null };
+let ltpMiniCurrentBar   = null;
+let ltpMiniSymbol       = 'NIFTY';
+let ltpMiniStrike       = 0;
+let ltpMiniOptType      = 'PE';
+let ltpMiniResizeObserver = null;
+
+// ── Stored line values (persist across redraw) ──
+let _miniSl  = 0;
+let _miniTgt = 0;
+let _miniEst = 0;
+
+// ── Chart ON/OFF & Resize State ──────────────────────────────────
+let ltpMiniChartEnabled = localStorage.getItem('ltpMiniChartEnabled') !== 'false'; // default true
+let _rawW = parseInt(localStorage.getItem('ltpMiniChartWidth'));
+let ltpMiniSavedWidth = (!_rawW || isNaN(_rawW) || _rawW < 460 || _rawW > 1200) ? 500 : _rawW;
+
+let _rawH = parseInt(localStorage.getItem('ltpMiniChartHeight'));
+let ltpMiniSavedHeight = (!_rawH || isNaN(_rawH) || _rawH < 150 || _rawH > 700) ? 240 : _rawH;
+
+let _miniCandlesCount = 0;
+let ltpMiniViewMode   = localStorage.getItem('ltpMiniViewMode') || 'recent'; // 'recent' (1H) or 'day'
+
+function applyLtpMiniTimeScaleRange() {
+    if (!ltpMiniChart) return;
+    updateLtpMiniViewBtnState();
+    if (typeof sanitizeMiniChartGhostCells === 'function') sanitizeMiniChartGhostCells();
+
+    const canvasEl   = document.getElementById('ltpMiniChartEl');
+    const modalEl    = document.getElementById('ltpMovableContent');
+    const containerW = (canvasEl && canvasEl.clientWidth > 50) ? canvasEl.clientWidth : (modalEl ? modalEl.clientWidth : 500);
+    // Right price scale takes ~55px
+    const plotW = Math.max(150, containerW - 55);
+    const count = _miniCandlesCount;
+
+    if (count === 0) {
+        ltpMiniChart.timeScale().fitContent();
+        if (typeof sanitizeMiniChartGhostCells === 'function') sanitizeMiniChartGhostCells();
+        return;
+    }
+
+    const candleSpacing = 10;
+    const rightOffset   = 6;
+    const barsThatFit   = Math.max(10, Math.floor(plotW / candleSpacing));
+
+    if (ltpMiniViewMode === 'day' && count > barsThatFit) {
+        // 'Day' Mode (पूरा दिन): जब पर्याप्त केंडल्स हों तो पूरा दिन फिट करें
+        ltpMiniChart.timeScale().applyOptions({
+            fixLeftEdge: false,
+            fixRightEdge: false,
+            rightOffset: rightOffset,
+            shiftVisibleRangeOnNewBar: true,
+        });
+        ltpMiniChart.timeScale().fitContent();
+    } else {
+        // 'recent' / 1H Mode या जब केंडल्स कम हों:
+        // केंडल्स की डिफ़ॉल्ट चौड़ाई (8px) रहेगी, वे पूरे चार्ट पर नहीं फैलेंगी,
+        // और पहली/लाइव केंडल्स हमेशा दाईं (Right) साइड पर बनेंगी
+        ltpMiniChart.timeScale().applyOptions({
+            fixLeftEdge: false,
+            fixRightEdge: false,
+            rightOffset: rightOffset,
+            barSpacing: candleSpacing,
+            minBarSpacing: 0.5,
+            shiftVisibleRangeOnNewBar: true,
+        });
+        const to = (count - 1) + rightOffset;
+        const from = to - barsThatFit;
+        ltpMiniChart.timeScale().setVisibleLogicalRange({ from, to });
+    }
+    if (typeof sanitizeMiniChartGhostCells === 'function') sanitizeMiniChartGhostCells();
+}
+
+function toggleLtpMiniViewMode(mode) {
+    ltpMiniViewMode = mode;
+    localStorage.setItem('ltpMiniViewMode', mode);
+    applyLtpMiniTimeScaleRange();
+}
+
+function updateLtpMiniViewBtnState() {
+    const btn1H  = document.getElementById('ltpViewBtn1H');
+    const btnDay = document.getElementById('ltpViewBtnDay');
+    if (!btn1H || !btnDay) return;
+    if (ltpMiniViewMode === 'recent') {
+        btn1H.style.background  = '#238636';
+        btn1H.style.color       = '#fff';
+        btnDay.style.background = 'transparent';
+        btnDay.style.color      = '#8b949e';
+    } else {
+        btnDay.style.background = '#238636';
+        btnDay.style.color      = '#fff';
+        btn1H.style.background  = 'transparent';
+        btn1H.style.color       = '#8b949e';
+    }
+}
+
+function toggleLtpMiniChartEnabled() {
+    ltpMiniChartEnabled = !ltpMiniChartEnabled;
+    localStorage.setItem('ltpMiniChartEnabled', ltpMiniChartEnabled ? 'true' : 'false');
+    applyLtpMiniChartState();
+}
+
+function applyLtpMiniChartState() {
+    const chartWrap = document.getElementById('ltpMiniChartWrap');
+    const toggleBtn = document.getElementById('ltpMiniChartToggleBtn');
+    const labelEl   = document.getElementById('ltpMiniChartToggleLabel');
+    const modalEl   = document.getElementById('ltpMovableContent');
+    if (!chartWrap || !modalEl) return;
+
+    if (!ltpIsMinimized) {
+        if (toggleBtn) toggleBtn.style.display = 'none';
+        return;
+    }
+
+    if (toggleBtn) {
+        toggleBtn.style.display = 'inline-flex';
+        if (ltpMiniChartEnabled) {
+            toggleBtn.style.color = '#58a6ff';
+            toggleBtn.style.borderColor = '#388bfd';
+            toggleBtn.style.background = 'rgba(56,139,253,0.15)';
+            if (labelEl) labelEl.textContent = 'ON';
+        } else {
+            toggleBtn.style.color = '#8b949e';
+            toggleBtn.style.borderColor = '#30363d';
+            toggleBtn.style.background = '#161b22';
+            if (labelEl) labelEl.textContent = 'OFF';
+        }
+    }
+
+    if (ltpMiniChartEnabled) {
+        chartWrap.style.display = 'flex';
+        chartWrap.style.flexDirection = 'column';
+        chartWrap.style.height = ltpMiniSavedHeight + 'px';
+        const canvasEl = document.getElementById('ltpMiniChartEl');
+        const chartH   = Math.max(100, ltpMiniSavedHeight - 28);
+        if (canvasEl) canvasEl.style.height = chartH + 'px';
+        const targetW = Math.max(480, Math.min(ltpMiniSavedWidth, window.innerWidth - 20));
+        modalEl.style.width = targetW + 'px';
+
+        // Update active height preset button
+        [170, 240, 340].forEach(val => {
+            const btn = document.getElementById(`ltpHBtn${val}`);
+            if (!btn) return;
+            if (val === ltpMiniSavedHeight) {
+                btn.style.background = '#238636';
+                btn.style.color = '#fff';
+            } else {
+                btn.style.background = 'transparent';
+                btn.style.color = '#8b949e';
+            }
+        });
+
+        if (!ltpMiniChart) {
+            setTimeout(() => initLtpMiniChart(), 60);
+        } else {
+            setTimeout(() => {
+                if (ltpMiniChart) {
+                    ltpMiniChart.applyOptions({ width: targetW, height: chartH });
+                    applyLtpMiniTimeScaleRange();
+                }
+            }, 60);
+        }
+    } else {
+        // Chart OFF: Compact strip with full buttons visibility
+        destroyLtpMiniChart();
+        chartWrap.style.display = 'none';
+        const targetW = Math.max(480, Math.min(ltpMiniSavedWidth, window.innerWidth - 20));
+        modalEl.style.width = targetW + 'px';
+    }
+}
+
+function setLtpMiniChartHeight(h) {
+    ltpMiniSavedHeight = h;
+    localStorage.setItem('ltpMiniChartHeight', h);
+    const chartWrap = document.getElementById('ltpMiniChartWrap');
+    const canvasEl  = document.getElementById('ltpMiniChartEl');
+    const chartH    = Math.max(100, h - 28);
+    if (chartWrap) chartWrap.style.height = h + 'px';
+    if (canvasEl)  canvasEl.style.height  = chartH + 'px';
+    if (ltpMiniChart) {
+        const w = (chartWrap && chartWrap.clientWidth > 50) ? chartWrap.clientWidth : (parseInt(document.getElementById('ltpMovableContent')?.style.width) || 500);
+        ltpMiniChart.applyOptions({ width: w, height: chartH });
+        applyLtpMiniTimeScaleRange();
+    }
+    [170, 240, 340].forEach(val => {
+        const btn = document.getElementById(`ltpHBtn${val}`);
+        if (!btn) return;
+        if (val === h) {
+            btn.style.background = '#238636';
+            btn.style.color = '#fff';
+        } else {
+            btn.style.background = 'transparent';
+            btn.style.color = '#8b949e';
+        }
+    });
+}
+
+function setupLtpMiniResizeHandler() {
+    if (window._ltpResizeHandlerSetup) return;
+    const grip    = document.getElementById('ltpMiniResizeGrip');
+    const modalEl = document.getElementById('ltpMovableContent');
+    const wrap    = document.getElementById('ltpMiniChartWrap');
+    const canvas  = document.getElementById('ltpMiniChartEl');
+    if (!grip || !modalEl || !wrap || !canvas) return;
+    window._ltpResizeHandlerSetup = true;
+
+    let isResizing = false;
+    let startX = 0, startY = 0, startW = 0, startH = 0;
+
+    const startResize = (clientX, clientY) => {
+        isResizing = true;
+        startX = clientX;
+        startY = clientY;
+        startW = modalEl.offsetWidth;
+        startH = wrap.offsetHeight;
+        document.body.style.cursor = 'nwse-resize';
+    };
+
+    grip.addEventListener('mousedown', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        startResize(e.clientX, e.clientY);
+    });
+
+    grip.addEventListener('touchstart', function(e) {
+        if (!e.touches.length) return;
+        startResize(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+
+    const handleMove = (clientX, clientY) => {
+        if (!isResizing) return;
+        const newW = Math.max(460, Math.min(window.innerWidth - 20, startW + (clientX - startX)));
+        const newH = Math.max(140, Math.min(650, startH + (clientY - startY)));
+
+        modalEl.style.width = newW + 'px';
+        wrap.style.height   = newH + 'px';
+        const chartH        = Math.max(100, newH - 28);
+        canvas.style.height = chartH + 'px';
+
+        if (ltpMiniChart) {
+            ltpMiniChart.applyOptions({ width: newW, height: chartH });
+        }
+    };
+
+    document.addEventListener('mousemove', function(e) {
+        handleMove(e.clientX, e.clientY);
+    });
+
+    document.addEventListener('touchmove', function(e) {
+        if (!e.touches.length) return;
+        handleMove(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+
+    const endResize = () => {
+        if (!isResizing) return;
+        isResizing = false;
+        document.body.style.cursor = '';
+        ltpMiniSavedWidth  = modalEl.offsetWidth;
+        ltpMiniSavedHeight = wrap.offsetHeight;
+        localStorage.setItem('ltpMiniChartWidth', ltpMiniSavedWidth);
+        localStorage.setItem('ltpMiniChartHeight', ltpMiniSavedHeight);
+        if (ltpMiniChart) {
+            const chartH = Math.max(100, ltpMiniSavedHeight - 28);
+            ltpMiniChart.applyOptions({ width: ltpMiniSavedWidth, height: chartH });
+            applyLtpMiniTimeScaleRange();
+        }
+    };
+
+    document.addEventListener('mouseup', endResize);
+    document.addEventListener('touchend', endResize);
+}
+
+if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', setupLtpMiniResizeHandler);
+} else {
+    setupLtpMiniResizeHandler();
+}
+
+// ── 1. Chart Initialize ──────────────────────────────────────────
+function initLtpMiniChart() {
+    const el = document.getElementById('ltpMiniChartEl');
+    if (!el || typeof LightweightCharts === 'undefined') return;
+
+    // पुराना chart हटाएं
+    if (ltpMiniChart) {
+        try { ltpMiniChart.remove(); } catch(e) {}
+        ltpMiniChart = null;
+        ltpMiniCandleSeries = null;
+        ltpMiniCurrentBar = null;
+    }
+    el.innerHTML = '';
+
+    const modalEl = document.getElementById('ltpMovableContent');
+    const w = el.clientWidth || (modalEl ? modalEl.clientWidth : 500) || 500;
+    const h = el.clientHeight || Math.max(100, ltpMiniSavedHeight - 28) || 212;
+
+    ltpMiniChart = LightweightCharts.createChart(el, {
+        width:  w,
+        height: h,
+        layout: {
+            background:  { color: '#0d1117' },
+            textColor:   '#8b949e',
+            fontSize:    10,
+            fontFamily:  "'Roboto Mono','Inter',monospace",
+        },
+        grid: {
+            vertLines: { color: '#151c27' },
+            horzLines: { color: '#151c27' },
+        },
+        crosshair:       { mode: LightweightCharts.CrosshairMode.Normal },
+        rightPriceScale: { borderColor: '#2a2d35', scaleMargins: { top: 0.08, bottom: 0.08 } },
+        leftPriceScale:  { visible: false, borderVisible: false },
+        timeScale: {
+            borderColor: '#2a2d35',
+            timeVisible: true,
+            secondsVisible: false,
+            fixLeftEdge: false,
+            fixRightEdge: false,
+            rightOffset: 6,
+            barSpacing: 10,
+            minBarSpacing: 0.5,
+            shiftVisibleRangeOnNewBar: true,
+        },
+        handleScroll:    { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true },
+        handleScale:     { mouseWheel: true, pinch: true, axisPressedMouseMove: true },
+    });
+
+    ltpMiniCandleSeries = ltpMiniChart.addCandlestickSeries({
+        upColor:        '#3fb950',
+        downColor:      '#f85149',
+        borderUpColor:  '#3fb950',
+        borderDownColor:'#f85149',
+        wickUpColor:    '#3fb950',
+        wickDownColor:  '#f85149',
+    });
+
+    // Ghost table/td cell cleanup (removes empty 28px left margin cell if created)
+    sanitizeMiniChartGhostCells();
+
+    // Auto-resize
+    if (ltpMiniResizeObserver) {
+        try { ltpMiniResizeObserver.disconnect(); } catch(e) {}
+        ltpMiniResizeObserver = null;
+    }
+    ltpMiniResizeObserver = new ResizeObserver(entries => {
+        if (!entries.length || !ltpMiniChart) return;
+        const r = entries[0].contentRect;
+        if (r.width > 0 && r.height > 0) {
+            ltpMiniChart.applyOptions({ width: r.width, height: r.height });
+            sanitizeMiniChartGhostCells();
+        }
+    });
+    ltpMiniResizeObserver.observe(el);
+
+    // Data load
+    loadLtpMiniChartData();
+}
+
+// ── DOM Sanitizer: Ghost cells / borders cleanup helper ──────────
+function sanitizeMiniChartGhostCells() {
+    const el = document.getElementById('ltpMiniChartEl');
+    if (!el) return;
+    const table = el.querySelector('table');
+    if (table) {
+        table.style.tableLayout = 'auto';
+        table.style.borderCollapse = 'collapse';
+        table.style.background = 'transparent';
+        table.style.border = 'none';
+    }
+    el.querySelectorAll('td:empty').forEach(td => {
+        td.style.display   = 'none';
+        td.style.width     = '0px';
+        td.style.minWidth  = '0px';
+        td.style.maxWidth  = '0px';
+        td.style.padding   = '0px';
+        td.style.border    = 'none';
+        td.style.margin    = '0px';
+    });
+}
+
+const IST_OFFSET = 19800; // 5h 30m in seconds (IST Timezone Offset)
+
+// ── Helper: ISO/number → Unix seconds in IST (Local Time) ──
+function toTs(t) {
+    if (!t) return 0;
+    let sec = 0;
+    if (typeof t === 'number') {
+        sec = (t > 1e11) ? Math.floor(t / 1000) : Math.floor(t);
+        return (sec > 0 && !isNaN(sec)) ? sec + IST_OFFSET : 0;
+    }
+
+    let str = String(t).trim();
+    if (!str) return 0;
+
+    const hasTz = /([+-]\d{2}:?\d{2}|Z)$/i.test(str);
+    if (!hasTz) {
+        str = str.replace(' ', 'T') + '+05:30';
+    }
+
+    const d = new Date(str);
+    const ms = d.getTime();
+    if (isNaN(ms) || ms <= 0) return 0;
+    return Math.floor(ms / 1000) + IST_OFFSET;
+}
+
+let _miniEarlyTimer = null;
+
+function getStrikeLtpFromTable(strike, optType) {
+    if (!strike) return null;
+    const targetStrike = Math.round(parseFloat(strike));
+    const rows = document.querySelectorAll('#table-container table tbody tr');
+    for (let tr of rows) {
+        const strikeEl = tr.querySelector('.col-strike');
+        if (!strikeEl) continue;
+        const rowStrike = Math.round(parseFloat(strikeEl.dataset.strike || strikeEl.textContent.trim()));
+        if (rowStrike === targetStrike) {
+            // FIX (BUG 8): col-ltp cells में data-ce-ltp / data-opt-type attribute नहीं होते।
+            // Table में पहला .col-ltp = CE, दूसरा .col-ltp = PE होता है।
+            const ltpCells = tr.querySelectorAll('.col-ltp');
+            const targetCell = optType === 'CE' ? ltpCells[0] : ltpCells[1];
+            if (targetCell) {
+                const strong = targetCell.querySelector('strong');
+                const val = parseFloat(strong ? strong.innerText.trim() : targetCell.innerText.trim());
+                if (val > 0 && isFinite(val)) return val;
+            }
+        }
+    }
+    return null;
+}
+
+
+// ── 2. Upstox API से Fast Option LTP Candle Data Load करें ────────
+function loadLtpMiniChartData() {
+    if (!ltpIsMinimized || !ltpMiniStrike || !ltpMiniCandleSeries) return;
+
+    const msgEl = document.getElementById('ltpMiniChartMsg');
+
+    // 🟢 09:00 से 09:16 AM चेक (Pre-market & Opening Window)
+    const nowUtcMs = Date.now();
+    const istDate = new Date(nowUtcMs + (5.5 * 3600 * 1000));
+    const totalIstMins = istDate.getUTCHours() * 60 + istDate.getUTCMinutes();
+    const totalIstSecs = totalIstMins * 60 + istDate.getUTCSeconds();
+    const isBefore916 = (totalIstMins >= 540 && totalIstMins < 556);
+
+    if (isBefore916) {
+        // 09:16:05 AM पर वास्तविक कैंडल लोड करने का टाइमर लगाएं
+        const target916Secs = (9 * 60 + 16) * 60 + 5;
+        const waitMs = (target916Secs - totalIstSecs) * 1000;
+        if (waitMs > 0 && !_miniEarlyTimer) {
+            _miniEarlyTimer = setTimeout(() => {
+                _miniEarlyTimer = null;
+                console.log("⏰ 09:16:05: Option mini chart loading fresh candles...");
+                loadLtpMiniChartData();
+            }, waitMs);
+        }
+
+        // क्या टेबल में इस स्ट्राइक का लाइव LTP मौजूद है?
+        const currentStrikeLtp = getStrikeLtpFromTable(ltpMiniStrike, ltpMiniOptType);
+        if (currentStrikeLtp && currentStrikeLtp > 0) {
+            if (msgEl) { msgEl.textContent = '🟢 09:00-09:16: लाइव LTP सक्रिय'; msgEl.style.display = 'block'; }
+            let candleTime;
+            if (totalIstMins < 555) {
+                const d915 = new Date();
+                d915.setHours(9, 15, 0, 0);
+                candleTime = Math.floor(d915.getTime() / 1000) + IST_OFFSET;
+            } else {
+                candleTime = Math.floor(Date.now() / 1000) + IST_OFFSET;
+            }
+
+            _miniCandlesCount = 1;
+            ltpMiniCurrentBar = {
+                time:  candleTime,
+                open:  currentStrikeLtp,
+                high:  currentStrikeLtp,
+                low:   currentStrikeLtp,
+                close: currentStrikeLtp
+            };
+            ltpMiniCandleSeries.setData([ltpMiniCurrentBar]);
+            const liveLtpEl = document.getElementById('ltpMiniLiveLtp');
+            if (liveLtpEl) liveLtpEl.textContent = ltpMiniCurrentBar.close.toFixed(2);
+            setTimeout(() => {
+                applyLtpMiniTimeScaleRange();
+                redrawLtpMiniLines();
+            }, 60);
+            return;
+        }
+    }
+
+    if (msgEl) { msgEl.textContent = '⏳ Upstox से लोड हो रहा है...'; msgEl.style.display = 'block'; }
+
+    // 🟢 Fast Upstox Candle API call (1-minute candles)
+    const expVal = document.getElementById('hidden-expiry-date')?.value || '';
+    fetch(`/api/option-candle/?symbol=${ltpMiniSymbol}&strike=${ltpMiniStrike}&opt_type=${ltpMiniOptType}&interval=1&expiry=${encodeURIComponent(expVal)}`)
+        .then(r => r.json())
+        .then(data => {
+            if (!ltpIsMinimized || !ltpMiniCandleSeries) return;
+            if (data && data.candles && data.candles.length > 0) {
+                if (msgEl) msgEl.style.display = 'none';
+
+                let cdData = [];
+                let seenTimes = new Set();
+                data.candles.forEach(c => {
+                    let t = toTs(c.time);
+                    if (t > 0 && !seenTimes.has(t)) {
+                        seenTimes.add(t);
+                        cdData.push({
+                            time:  t,
+                            open:  parseFloat(c.open),
+                            high:  parseFloat(c.high),
+                            low:   parseFloat(c.low),
+                            close: parseFloat(c.close)
+                        });
+                    }
+                });
+                cdData.sort((a, b) => a.time - b.time);
+
+                if (cdData.length > 0 && ltpMiniCandleSeries) {
+                    _miniCandlesCount = cdData.length;
+                    ltpMiniCandleSeries.setData(cdData);
+                    ltpMiniCurrentBar = { ...cdData[cdData.length - 1] };
+
+                    const liveLtpEl = document.getElementById('ltpMiniLiveLtp');
+                    if (liveLtpEl) liveLtpEl.textContent = ltpMiniCurrentBar.close.toFixed(2);
+
+                    setTimeout(() => {
+                        applyLtpMiniTimeScaleRange();
+                        redrawLtpMiniLines();
+                    }, 60);
+                    return;
+                }
+            }
+
+            // Fallback: अगर Upstox से नहीं मिला तो DB से लोड करें
+            fallbackLoadFromLtpData();
+        })
+        .catch(err => {
+            console.warn('Upstox option candle API error, fallback to DB:', err);
+            fallbackLoadFromLtpData();
+        });
+}
+
+// ── 3. Fallback: DB से Option LTP Data Load करना ────────────────
+function fallbackLoadFromLtpData() {
+    if (!ltpIsMinimized || !ltpMiniCandleSeries) return;
+    const msgEl = document.getElementById('ltpMiniChartMsg');
+    fetch(`/api/ltp-data/?symbol=${ltpMiniSymbol}&strike=${ltpMiniStrike}`)
+        .then(r => r.json())
+        .then(data => {
+            if (!ltpIsMinimized || !ltpMiniCandleSeries) return;
+            if (msgEl) msgEl.style.display = 'none';
+
+            if (data.error || !data.times || data.times.length === 0) {
+                if (msgEl) { msgEl.textContent = 'कोई डेटा नहीं मिला'; msgEl.style.display = 'block'; }
+                return;
+            }
+
+            const ltpArr = ltpMiniOptType === 'CE' ? data.ce_ltp : data.pe_ltp;
+            const times  = data.times;
+
+            const today = new Date();
+            const yyyy  = today.getFullYear();
+            const mm    = String(today.getMonth() + 1).padStart(2, '0');
+            const dd    = String(today.getDate()).padStart(2, '0');
+            const dateStr = `${yyyy}-${mm}-${dd}`;
+            const IST_OFFSET = 19800;
+
+            const tickCandles = [];
+            times.forEach((t, i) => {
+                const ltp = ltpArr[i];
+                if (ltp === null || ltp === undefined) return;
+                const dtStr = `${dateStr}T${t}:00`;
+                const ts = Math.floor(new Date(dtStr).getTime() / 1000) + IST_OFFSET;
+                if (ts > 0) tickCandles.push({ time: ts, ltp: parseFloat(ltp) });
+            });
+
+            if (tickCandles.length === 0) {
+                if (msgEl) { msgEl.textContent = 'डेटा नहीं मिला'; msgEl.style.display = 'block'; }
+                return;
+            }
+
+            const candles = buildMiniCandlesFromTicks(tickCandles, 1);
+            if (candles.length > 0 && ltpMiniCandleSeries) {
+                _miniCandlesCount = candles.length;
+                ltpMiniCandleSeries.setData(candles);
+                ltpMiniCurrentBar = { ...candles[candles.length - 1] };
+
+                const liveLtpEl = document.getElementById('ltpMiniLiveLtp');
+                if (liveLtpEl) liveLtpEl.textContent = ltpMiniCurrentBar.close.toFixed(2);
+
+                setTimeout(() => {
+                    applyLtpMiniTimeScaleRange();
+                    redrawLtpMiniLines();
+                }, 60);
+            }
+        })
+        .catch(err => {
+            if (msgEl) { msgEl.textContent = '❌ Error'; msgEl.style.display = 'block'; }
+            console.warn('LTP Mini Chart fallback error:', err);
+        });
+}
+
+// ── 4. Tick data → OHLC candles Helper ──────────────────────────
+function buildMiniCandlesFromTicks(ticks, intervalMin) {
+    if (!ticks.length) return [];
+    const intervalSec = intervalMin * 60;
+    const candlesMap  = new Map();
+
+    ticks.forEach(tick => {
+        const candleTime = Math.floor(tick.time / intervalSec) * intervalSec;
+        if (!candlesMap.has(candleTime)) {
+            candlesMap.set(candleTime, {
+                time:  candleTime,
+                open:  tick.ltp,
+                high:  tick.ltp,
+                low:   tick.ltp,
+                close: tick.ltp,
+            });
+        } else {
+            const c = candlesMap.get(candleTime);
+            c.close = tick.ltp;
+            if (tick.ltp > c.high) c.high = tick.ltp;
+            if (tick.ltp < c.low)  c.low  = tick.ltp;
+        }
+    });
+
+    return Array.from(candlesMap.values()).sort((a, b) => a.time - b.time);
+}
+
+// ── 5. Live Candle Update (अंतिम केंडल को लाइव अपडेट करें) ───────
+function updateLtpMiniCandle(currentLtp) {
+    if (!ltpMiniCandleSeries || !currentLtp || currentLtp <= 0 || !isFinite(currentLtp)) return;
+
+    // 🛡️ Spike Guard: अगर लाइव टिक मौजूदा केंडल से 70% से ज्यादा दूर हो (गलत स्ट्राइक डेटा), तो रिजेक्ट करें
+    if (ltpMiniCurrentBar && ltpMiniCurrentBar.close > 0) {
+        const ratio = currentLtp / ltpMiniCurrentBar.close;
+        if (ratio > 1.7 || ratio < 0.3) {
+            console.warn(`⚠️ Mini candle spike rejected: ${currentLtp} vs last close ${ltpMiniCurrentBar.close}`);
+            return;
+        }
+    }
+
+    const IST_OFFSET  = 19800;
+    const intervalSec = 60; // 1-minute candle
+    const nowSec      = Math.floor(Date.now() / 1000) + IST_OFFSET;
+    const candleTime  = Math.floor(nowSec / intervalSec) * intervalSec;
+
+    // Reliable IST Market Hours Check (09:00 to 15:32 IST: Pre-market + Regular Trading)
+    const nowUtcMs = Date.now();
+    const istDate = new Date(nowUtcMs + (5.5 * 3600 * 1000));
+    const totalIstMins = istDate.getUTCHours() * 60 + istDate.getUTCMinutes();
+    const isMarketHours = (totalIstMins >= 540 && totalIstMins <= 932);
+
+    let effectiveCandleTime = candleTime;
+    if (totalIstMins < 555) {
+        // प्री-मार्केट टिक को 09:15:00 (ओपनिंग) कैंडल पर मैप करें
+        const d915 = new Date();
+        d915.setHours(9, 15, 0, 0);
+        effectiveCandleTime = Math.floor(d915.getTime() / 1000) + IST_OFFSET;
+    }
+
+    if (!ltpMiniCurrentBar) {
+        _miniCandlesCount++;
+        ltpMiniCurrentBar = {
+            time:  effectiveCandleTime,
+            open:  currentLtp,
+            high:  currentLtp,
+            low:   currentLtp,
+            close: currentLtp,
+        };
+    } else if (effectiveCandleTime > ltpMiniCurrentBar.time) {
+        if (!isMarketHours) {
+            // बाज़ार बंद होने पर नई केंडल न बनाएं, सिर्फ चालू केंडल का close अपडेट करें
+            ltpMiniCurrentBar.close = currentLtp;
+            if (currentLtp > ltpMiniCurrentBar.high) ltpMiniCurrentBar.high = currentLtp;
+            if (currentLtp < ltpMiniCurrentBar.low)  ltpMiniCurrentBar.low  = currentLtp;
+        } else {
+            // नया 1-मिनट केंडल शुरू (High >= max(Open, Close) और Low <= min(Open, Close) आवश्यक)
+            _miniCandlesCount++;
+            const o = ltpMiniCurrentBar.close;
+            const c = currentLtp;
+            ltpMiniCurrentBar = {
+                time:  effectiveCandleTime,
+                open:  o,
+                high:  Math.max(o, c),
+                low:   Math.min(o, c),
+                close: c,
+            };
+        }
+    } else if (effectiveCandleTime === ltpMiniCurrentBar.time) {
+        // अंतिम केंडल लाइव अपडेट
+        ltpMiniCurrentBar.close = currentLtp;
+        if (currentLtp > ltpMiniCurrentBar.high) ltpMiniCurrentBar.high = currentLtp;
+        if (currentLtp < ltpMiniCurrentBar.low)  ltpMiniCurrentBar.low  = currentLtp;
+    } else {
+        // पुराना टिक: LightweightCharts में पीछे का समय अपडेट नहीं किया जा सकता
+        return;
+    }
+
+    try {
+        ltpMiniCandleSeries.update(ltpMiniCurrentBar);
+    } catch(e) {
+        console.warn('Mini candle update error:', e.message);
+    }
+
+    // Chart Header Live LTP badge
+    const liveEl = document.getElementById('ltpMiniLiveLtp');
+    if (liveEl) liveEl.textContent = currentLtp.toFixed(2);
+}
+
+// ── 6. Live Tick Sync from Table Updates (सटीक स्ट्राइक रो से ही LTP लें) ──
+function updateMiniChartFromTable() {
+    if (!ltpIsMinimized || !ltpMiniCandleSeries || !ltpMiniStrike) return;
+    const targetStrike = Math.round(parseFloat(ltpMiniStrike));
+    if (!targetStrike || isNaN(targetStrike)) return;
+
+    // टेबल की सभी रोज़ में से केवल वही रो लें जिसका .col-strike बिल्कुल targetStrike से मेल खाता हो
+    const rows = document.querySelectorAll('#table-container table tbody tr');
+    for (let tr of rows) {
+        const strikeEl = tr.querySelector('.col-strike');
+        if (!strikeEl) continue;
+        const aEl = strikeEl.querySelector('a.tbl-link') || strikeEl.querySelector('a');
+        const rawStrike = aEl ? aEl.innerText.trim() : (strikeEl.getAttribute('data-strike') || strikeEl.innerText.trim());
+        const rowStrike = Math.round(parseFloat(rawStrike));
+        if (rowStrike === targetStrike) {
+            // सही स्ट्राइक मिली! अब CE या PE कॉलम से LTP निकालें
+            const ltpCells = tr.querySelectorAll('.col-ltp');
+            // पहला .col-ltp CE का होता है, दूसरा .col-ltp PE का होता है
+            const targetCell = ltpMiniOptType === 'CE' ? ltpCells[0] : ltpCells[1];
+            if (targetCell) {
+                const strong = targetCell.querySelector('strong');
+                if (strong) {
+                    const val = parseFloat(strong.innerText.trim());
+                    if (val > 0 && isFinite(val)) {
+                        updateLtpMiniCandle(val);
+                        const curLtpEl = document.getElementById('ltpHeaderCurLtp');
+                        if (curLtpEl) curLtpEl.textContent = val.toFixed(2);
+                    }
+                }
+            }
+            break;
+        }
+    }
+}
+
+// ── 6B. Strike Price Chart Modal (Iframe) Live Tick Sync ──────────
+function syncLtpChartModalFromTable() {
+    const modal = document.getElementById('chartModal');
+    const iframe = document.getElementById('chartFrame');
+    if (!modal || modal.style.display === 'none' || !iframe || !iframe.contentWindow) return;
+
+    try {
+        const u = new URL(iframe.src, window.location.origin);
+        if (!u.pathname.includes('/chart/view/ltp/')) return;
+
+        const strikeMap = {};
+        const rows = document.querySelectorAll('#table-container table tbody tr');
+        for (let tr of rows) {
+            const strikeEl = tr.querySelector('.col-strike');
+            if (!strikeEl) continue;
+            const aEl = strikeEl.querySelector('a.tbl-link') || strikeEl.querySelector('a');
+            const rawStrike = aEl ? aEl.innerText.trim() : (strikeEl.getAttribute('data-strike') || strikeEl.innerText.trim());
+            const sVal = Math.round(parseFloat(rawStrike));
+            if (!sVal) continue;
+            const ltpCells = tr.querySelectorAll('.col-ltp');
+            const ceVal = parseFloat(ltpCells[0]?.querySelector('strong')?.innerText.trim()) || 0;
+            const peVal = parseFloat(ltpCells[1]?.querySelector('strong')?.innerText.trim()) || 0;
+            strikeMap[sVal] = { ce: ceVal, pe: peVal };
+        }
+
+        iframe.contentWindow.postMessage({
+            type: 'LTP_ALL_TICKS',
+            strikeMap: strikeMap
+        }, '*');
+    } catch(e) {}
+}
+
+// ── 7. SL / Target / Est LTP Price Lines ────────────────────────
+function setLtpMiniLines(sl, tgt, est) {
+    if (sl !== undefined && sl !== null && !isNaN(parseFloat(sl))) {
+        _miniSl = parseFloat(sl);
+    }
+    if (tgt !== undefined && tgt !== null && !isNaN(parseFloat(tgt))) {
+        _miniTgt = parseFloat(tgt);
+    }
+    if (est !== undefined && est !== null && !isNaN(parseFloat(est))) {
+        _miniEst = parseFloat(est);
+    }
+    if (ltpMiniCandleSeries) redrawLtpMiniLines();
+}
+
+function redrawLtpMiniLines() {
+    if (!ltpMiniCandleSeries) return;
+
+    // पुरानी lines हटाएं
+    Object.values(ltpMiniPriceLines).forEach(pl => {
+        if (pl) { try { ltpMiniCandleSeries.removePriceLine(pl); } catch(e) {} }
+    });
+    ltpMiniPriceLines = { sl: null, tgt: null, est: null };
+
+    // 🛑 SL Line (लाल, Dashed)
+    if (_miniSl > 0) {
+        try {
+            ltpMiniPriceLines.sl = ltpMiniCandleSeries.createPriceLine({
+                price:            _miniSl,
+                color:            '#f85149',
+                lineWidth:        2,
+                lineStyle:        LightweightCharts.LineStyle.Dashed,
+                axisLabelVisible: true,
+                title:            `🛑 SL ${_miniSl.toFixed(1)}`,
+            });
+        } catch(e) {}
+    }
+
+    // 🎯 Target Line (हरा, Dashed)
+    if (_miniTgt > 0) {
+        try {
+            ltpMiniPriceLines.tgt = ltpMiniCandleSeries.createPriceLine({
+                price:            _miniTgt,
+                color:            '#3fb950',
+                lineWidth:        2,
+                lineStyle:        LightweightCharts.LineStyle.Dashed,
+                axisLabelVisible: true,
+                title:            `🎯 Tgt ${_miniTgt.toFixed(1)}`,
+            });
+        } catch(e) {}
+    }
+
+    // 📌 Expected New LTP Line (पीला, Solid)
+    if (_miniEst > 0) {
+        try {
+            ltpMiniPriceLines.est = ltpMiniCandleSeries.createPriceLine({
+                price:            _miniEst,
+                color:            '#ffc107',
+                lineWidth:        2,
+                lineStyle:        LightweightCharts.LineStyle.Solid,
+                axisLabelVisible: true,
+                title:            `📌 Est ${_miniEst.toFixed(1)}`,
+            });
+        } catch(e) {}
+    }
+}
+
+// ── 8. Manual mode में Calculate करने पर भी lines update ─────────
+function updateMiniChartAfterCalculate() {
+    if (!ltpIsMinimized || !ltpMiniCandleSeries) return;
+    const estText = document.getElementById('calcResultLtp')?.innerText;
+    const slText  = document.getElementById('ltpSlLtp')?.textContent;
+    const tgtText = document.getElementById('ltpTgtLtp')?.textContent;
+    const estVal  = parseFloat(estText) || 0;
+    const slVal   = parseFloat(slText)  || 0;
+    const tgtVal  = parseFloat(tgtText) || 0;
+    if (estVal > 0 || slVal > 0 || tgtVal > 0) {
+        setLtpMiniLines(slVal, tgtVal, estVal);
+    }
+}
+
 </script>
+
 
 
 <!-- ════ MONICA FLOATING CHAT WIDGET ════ -->
 <!-- Monika FAB Button -->
 <button id="monika-fab" title="Monika से बात करें">
-  <img src="data:image/png;base64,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" alt="Monika" style="width:52px;height:52px;border-radius:50%;object-fit:cover;display:block;">
+  <img src="{% static 'images/monika.png' %}" alt="Monika" style="width:52px;height:52px;border-radius:50%;object-fit:cover;display:block;">
 </button>
 
 <!-- Monika Chat Window -->
 <div id="monika-win">
   <!-- Header -->
   <div id="monika-hdr">
-    <div class="m-avatar" style="background:none;padding:0;overflow:hidden;"><img src="data:image/png;base64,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" alt="Monika" style="width:34px;height:34px;border-radius:50%;object-fit:cover;display:block;"></div>
+    <div class="m-avatar" style="background:none;padding:0;overflow:hidden;"><img src="{% static 'images/monika.png' %}" alt="Monika" style="width:34px;height:34px;border-radius:50%;object-fit:cover;display:block;"></div>
     <div class="m-info">
       <div class="m-name">Monika AI</div>
       <div class="m-status" id="monika-status">ऑनलाइन — पूछें कुछ भी</div>

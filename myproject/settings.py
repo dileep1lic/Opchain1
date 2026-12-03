@@ -73,6 +73,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'mystock.middleware.SuppressCancelledErrorMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',  # SecurityMiddleware के ठीक बाद — correct order
     'django.middleware.gzip.GZipMiddleware',       # ← NEW: 125KB → ~12KB (90% compression!)
@@ -162,6 +163,8 @@ CACHES = {
         "OPTIONS": {
             "CLIENT_CLASS": "django_redis.client.DefaultClient",
             "IGNORE_EXCEPTIONS": True,  # 🟢 यह बहुत ज़रूरी है! Redis फेल होने पर एरर नहीं देगा
+            "SOCKET_CONNECT_TIMEOUT": 0.5,
+            "SOCKET_TIMEOUT": 0.5,
         }
     },
     # 2. बैकअप कैश (Database)
@@ -274,6 +277,70 @@ class _IgnoreBrokenPipe(logging.Filter):
         msg = record.getMessage()
         return "Broken pipe" not in msg and "broken pipe" not in msg.lower()
 
+
+class _IgnoreCancelledError(logging.Filter):
+    """
+    ASGI/Daphne server पर 'CancelledError' warning आती है जब browser
+    WebSocket disconnect करता है या HTTP request mid-way cancel होती है।
+    यह एक expected side-effect है — actual bug नहीं।
+    """
+    def filter(self, record):
+        msg = record.getMessage()
+        if "CancelledError" in msg or "cancelled" in msg.lower():
+            return False
+        # Exception info में भी check करें
+        if record.exc_info and record.exc_info[0] is not None:
+            exc_name = record.exc_info[0].__name__
+            if "CancelledError" in exc_name:
+                return False
+        return True
+
+
+class _IgnorePollingLogs(logging.Filter):
+    """
+    Daphne / Django runserver पर बार-बार आने वाले polling request logs
+    (जैसे /api/get-ltp-levels/, /api/reversal-lines/, /api/fast-option-ltp/ आदि)
+    के सफल (200/304) रिस्पॉन्स को suppress करता है ताकि टर्मिनल साफ रहे।
+    
+    चेतावनी (4xx) और एरर (5xx) हमेशा टर्मिनल में दिखेंगे।
+    """
+    EXCLUDE_PATTERNS = (
+        '/api/get-ltp-levels/',
+        '/api/reversal-lines/',
+        '/api/fast-option-ltp/',
+        '/api/candle/',
+        '/api/option-candle/',
+        '/api/dashboard-data/',
+        '/api/resistance/',
+        '/api/reversal-base/',
+        '/api/oi-data/',
+        '/api/coi-data/',
+        '/api/ltp-data/',
+        '/api/auto-ltp-reversal/',
+        '/api/admin-status/',
+        '/api/git-staged-files/',
+        '/table-update-url/',
+        '/sr-data/',
+        '/health/',
+    )
+
+    def filter(self, record):
+        # 4xx और 5xx एरर्स हमेशा दिखने चाहिए
+        if record.levelno >= logging.WARNING:
+            return True
+
+        msg = record.getMessage()
+        for pattern in self.EXCLUDE_PATTERNS:
+            if pattern in msg:
+                return False
+
+        # किसी भी अन्य /api/ GET 200/304 request को suppress करें
+        if "HTTP GET /api/" in msg and (" 200 " in msg or " 304 " in msg):
+            return False
+
+        return True
+
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
@@ -281,18 +348,32 @@ LOGGING = {
         "ignore_broken_pipe": {
             "()": _IgnoreBrokenPipe,
         },
+        "ignore_cancelled_error": {
+            "()": _IgnoreCancelledError,
+        },
+        "ignore_polling_logs": {
+            "()": _IgnorePollingLogs,
+        },
     },
     "formatters": {
         "simple": {
             "format": "[{levelname}] {name} — {message}",
             "style": "{",
         },
+        "server_formatter": {
+            "format": "%(message)s",
+        },
     },
     "handlers": {
         "console": {
             "class": "logging.StreamHandler",
             "formatter": "simple",
-            "filters": ["ignore_broken_pipe"],
+            "filters": ["ignore_broken_pipe", "ignore_cancelled_error"],
+        },
+        "server_console": {
+            "class": "logging.StreamHandler",
+            "formatter": "server_formatter",
+            "filters": ["ignore_broken_pipe", "ignore_cancelled_error", "ignore_polling_logs"],
         },
     },
     "loggers": {
@@ -301,17 +382,67 @@ LOGGING = {
             "level": "INFO",
             "propagate": False,
         },
-        # django.server = dev runserver का access log (Broken pipe यहाँ से आती है)
-        "django.server": {
-            "handlers": ["console"],
+        # django.channels.server = Daphne dev runserver का access log
+        "django.channels.server": {
+            "handlers": ["server_console"],
             "level": "INFO",
             "propagate": False,
-            "filters": ["ignore_broken_pipe"],
+            "filters": ["ignore_broken_pipe", "ignore_cancelled_error", "ignore_polling_logs"],
+        },
+        # django.server = dev runserver का access log (Broken pipe यहाँ से आती है)
+        "django.server": {
+            "handlers": ["server_console"],
+            "level": "INFO",
+            "propagate": False,
+            "filters": ["ignore_broken_pipe", "ignore_cancelled_error", "ignore_polling_logs"],
+        },
+        # daphne = Standalone Daphne server / http_protocol logger
+        "daphne": {
+            "handlers": ["server_console"],
+            "level": "INFO",
+            "propagate": False,
+            "filters": ["ignore_broken_pipe", "ignore_cancelled_error", "ignore_polling_logs"],
+        },
+        "daphne.http_protocol": {
+            "handlers": ["server_console"],
+            "level": "INFO",
+            "propagate": False,
+            "filters": ["ignore_broken_pipe", "ignore_cancelled_error", "ignore_polling_logs"],
+        },
+        # asgiref — CancelledError यहाँ से log होती है
+        "asgiref": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+            "filters": ["ignore_cancelled_error"],
+        },
+        # asgiref.sync को explicitly configure करें — parent 'asgiref' पर rely न करें
+        "asgiref.sync": {
+            "handlers": ["console"],
+            "level": "ERROR",
+            "propagate": False,
+            "filters": ["ignore_cancelled_error"],
         },
     },
 }
 
+# ──────────────────────────────────────────────────────────────────────────────
+# asgiref.sync "CancelledError exception in shielded future" noise suppress करें
+# ──────────────────────────────────────────────────────────────────────────────
+# dictConfig (ऊपर LOGGING dict) से पहले asgiref.sync का अपना logger exist करता
+# है; disable_existing_loggers=False होने की वजह से dictConfig उसे reset नहीं
+# करता। इसलिए Python logging API से directly level set करना ज़्यादा reliable है।
+#
+# यह warning browser disconnect / page reload पर आती है — actual error नहीं।
+# Production पर भी यही behavior है, इसलिए suppress करना safe है।
+logging.getLogger("asgiref.sync").setLevel(logging.CRITICAL)
 
+# ── Polling access logs filter binding ─────────────────────────────────────────
+_polling_filter = _IgnorePollingLogs()
+logging.getLogger("django.channels.server").addFilter(_polling_filter)
+logging.getLogger("django.server").addFilter(_polling_filter)
+logging.getLogger("daphne").addFilter(_polling_filter)
+logging.getLogger("daphne.http_protocol").addFilter(_polling_filter)
 
 # अपनी कॉपी की हुई Gemini Key और Groq Key यहाँ पेस्ट करें
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")

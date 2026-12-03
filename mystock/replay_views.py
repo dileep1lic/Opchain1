@@ -132,22 +132,58 @@ def get_replay_bulk(request):
 
 
 # ─────────────────────────────────────────────────────────────
-#  DATES (unchanged logic, DB-level grouping)
+#  DATES & EXPIRIES (fast indexed day-jump lookup)
 # ─────────────────────────────────────────────────────────────
 def get_replay_dates(request):
-    symbol = request.GET.get('symbol', '').strip()
-    import pytz
-    ist_tz = pytz.timezone('Asia/Kolkata')
-    qs = OptionChain.objects.all()
-    if symbol:
-        qs = qs.filter(Symbol=symbol)
-    dates = (
-        qs.annotate(d=TruncDate('Time', tzinfo=ist_tz))
-          .values_list('d', flat=True)
-          .distinct()
-          .order_by('d')
+    from django.utils import timezone
+    from django.core.cache import cache
+
+    symbol = request.GET.get('symbol', '').strip().upper()
+    if not symbol:
+        return JsonResponse({'dates': [], 'expiries': [], 'dates_by_expiry': {}})
+
+    cache_key = f'replay_dates_exp_v1_{symbol}'
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return JsonResponse(cached)
+
+    cur_dt = timezone.now() + datetime.timedelta(days=1)
+    dates_by_expiry = {}
+    all_dates = []
+
+    for _ in range(400):
+        row = (
+            OptionChain.objects
+            .filter(Symbol=symbol, Time__lt=cur_dt)
+            .order_by('-Time')
+            .values_list('Time', 'Expiry_Date')
+            .first()
+        )
+        if not row:
+            break
+        local_d = timezone.localtime(row[0]).date()
+        d_iso = local_d.isoformat()
+        exp_key = row[1].isoformat() if row[1] else 'Other'
+
+        all_dates.append(d_iso)
+        dates_by_expiry.setdefault(exp_key, []).append(d_iso)
+
+        cur_dt = timezone.make_aware(datetime.datetime.combine(local_d, datetime.time.min))
+
+    expiries = sorted(
+        [k for k in dates_by_expiry.keys() if k != 'Other'],
+        reverse=True,
     )
-    return JsonResponse({'dates': [d.isoformat() for d in dates if d]})
+    if 'Other' in dates_by_expiry:
+        expiries.append('Other')
+
+    payload = {
+        'dates': all_dates,
+        'expiries': expiries,
+        'dates_by_expiry': dates_by_expiry,
+    }
+    cache.set(cache_key, payload, timeout=60)
+    return JsonResponse(payload)
 
 
 # ─────────────────────────────────────────────────────────────

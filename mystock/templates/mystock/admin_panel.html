@@ -422,8 +422,14 @@
   <span title="Stop Loss" style="font-size:12px; margin-left:4px;">🛑 Stop Loss</span>
   <input type="number" id="cfg-sl" class="mega-input" placeholder="SL" style="width: 50px;">
   
-  <span title="Buffer" style="font-size:12px; margin-left:4px;">🛡️ Buffer</span>
-  <input type="number" id="cfg-buffer" class="mega-input" placeholder="BUF" style="width: 45px;">
+  <span title="Entry Reversal Buffer" style="font-size:12px; margin-left:4px;">🛡️ Entry Buf</span>
+  <input type="number" step="0.5" id="cfg-buffer" class="mega-input" placeholder="ENTRY" style="width: 50px;">
+
+  <span title="Target Buffer" style="font-size:12px; margin-left:4px;">🎯 Tgt Buf</span>
+  <input type="number" step="0.5" id="cfg-target-buffer" class="mega-input" placeholder="TGT BUF" style="width: 50px;">
+
+  <span title="Stop Loss Buffer" style="font-size:12px; margin-left:4px;">🛑 SL Buf</span>
+  <input type="number" step="0.5" id="cfg-sl-buffer" class="mega-input" placeholder="SL BUF" style="width: 50px;">
   
   <button class="mega-btn" onclick="saveBotSettings()" style="background: var(--green-bg); color: var(--green);">
     💾 Save
@@ -1178,18 +1184,27 @@ async function saveBotSettings() {
     const target = document.getElementById('cfg-target').value;
     const sl = document.getElementById('cfg-sl').value;
     const buffer = document.getElementById('cfg-buffer').value;
+    const targetBuffer = document.getElementById('cfg-target-buffer').value;
+    const slBuffer = document.getElementById('cfg-sl-buffer').value;
     const userName = document.getElementById('cfg-name').value;
 
     try {
         const resp = await fetch('/api/update-bot-settings/', {
             method: 'POST',
             headers: { 'X-CSRFToken': CSRF, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ target, sl, buffer, user_name: userName }) // 👈 user_name जोड़ा गया
+            body: JSON.stringify({
+                target,
+                sl,
+                buffer,
+                target_buffer: targetBuffer,
+                sl_buffer: slBuffer,
+                user_name: userName
+            })
         });
         const data = await resp.json();
         if (data.status === 'success') {
             showToast('Live Settings Updated!', 'ok');
-            addLog(`Bot Config -> TGT: ${target}, SL: ${sl}, BUF: ${buffer}`, 'ok');
+            addLog(`Bot Config -> TGT: ${target}, SL: ${sl}, EntryBuf: ${buffer}, TgtBuf: ${targetBuffer}, SLBuf: ${slBuffer}`, 'ok');
         } else {
             showToast('Error saving settings', 'err');
         }
@@ -1674,10 +1689,12 @@ async function refreshStatus() {
 
     const cfg = data.settings || {};
     if (!settingsLoaded) {
-      if (cfg.target   !== undefined) document.getElementById('cfg-target').value = cfg.target;
-      if (cfg.sl       !== undefined) document.getElementById('cfg-sl').value     = cfg.sl;
-      if (cfg.buffer   !== undefined) document.getElementById('cfg-buffer').value = cfg.buffer;
-      if (cfg.user_name !== undefined) document.getElementById('cfg-name').value  = cfg.user_name;
+      if (cfg.target        !== undefined) document.getElementById('cfg-target').value = cfg.target;
+      if (cfg.sl            !== undefined) document.getElementById('cfg-sl').value     = cfg.sl;
+      if (cfg.buffer        !== undefined) document.getElementById('cfg-buffer').value = cfg.buffer;
+      if (cfg.target_buffer !== undefined) document.getElementById('cfg-target-buffer').value = cfg.target_buffer;
+      if (cfg.sl_buffer     !== undefined) document.getElementById('cfg-sl-buffer').value = cfg.sl_buffer;
+      if (cfg.user_name     !== undefined) document.getElementById('cfg-name').value  = cfg.user_name;
       settingsLoaded = true;
     }
 

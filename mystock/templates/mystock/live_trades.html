@@ -374,7 +374,11 @@
 
 <!-- header -->
 <div class="header">
-  <h1>📊 Live Paper Trade — <span id="hdrSymLabel" style="color:#60a5fa">{{ symbol }}</span></h1>
+  <h1>📊 Live Paper Trade — <span id="hdrSymLabel" style="color:#60a5fa">{{ symbol }}</span>
+    <span id="hdrCaseBadge" style="{% if not scenario_no %}display:none;{% endif %} font-size:12px; font-weight:700; padding:3px 9px; border-radius:6px; background:#1e1e38; border:1px solid #7c3aed; color:#c084fc; margin-left:10px; vertical-align:middle;">
+      {% if scenario_no %}Case {{ scenario_no }}{% if final_view %} | {{ final_view }}{% endif %}{% endif %}
+    </span>
+  </h1>
   <div class="header-right">
     <div class="live-dot" id="liveDot"></div>
     <span style="font-size:12px;color:#64748b;" id="srvTime">--:--:--</span>
@@ -542,8 +546,21 @@ function fmtI(v) { return (v != null && isFinite(v)) ? Math.round(v) : '—'; }
 
 function updateUI(d) {
   const t    = d.triggers || {};
+  window._currentTriggers = t;
   const spot = t.spot;
   document.getElementById('srvTime').textContent = d.server_time || '--';
+
+  // ── Case / Scenario Badge ──────────────────────────────
+  const caseBadge = document.getElementById('hdrCaseBadge');
+  if (caseBadge) {
+    if (t.scenario_no) {
+      const viewStr = t.final_view ? ` | ${t.final_view}` : '';
+      caseBadge.textContent = `Case ${t.scenario_no}${viewStr}`;
+      caseBadge.style.display = 'inline-block';
+    } else {
+      caseBadge.style.display = 'none';
+    }
+  }
 
   checkApproachingTrades(spot, t.r_trigger, t.s_trigger);
 
@@ -551,8 +568,8 @@ function updateUI(d) {
   document.getElementById('rStrikeVal').textContent   = fmtI(t.r_strike);
   document.getElementById('rStatus').textContent      = t.r_status || '—';
   document.getElementById('rReversalVal').textContent = fmt(t.r_trigger);
-  document.getElementById('rTarget').textContent      = (t.r_trigger && isFinite(t.r_trigger)) ? fmt(t.r_trigger - 50) : '—';
-  document.getElementById('rSL').textContent          = (t.r_trigger && isFinite(t.r_trigger)) ? fmt(t.r_trigger + 50) : '—';
+  document.getElementById('rTarget').textContent      = (t.r_target && isFinite(t.r_target)) ? fmt(t.r_target) : ((t.r_trigger && isFinite(t.r_trigger)) ? fmt(t.r_trigger - 50) : '—');
+  document.getElementById('rSL').textContent          = (t.r_sl && isFinite(t.r_sl)) ? fmt(t.r_sl) : ((t.r_trigger && isFinite(t.r_trigger)) ? fmt(t.r_trigger + 50) : '—');
 
   if (spot && t.r_trigger && isFinite(t.r_trigger)) {
     const diff = spot - t.r_trigger;
@@ -566,8 +583,8 @@ function updateUI(d) {
   document.getElementById('sStrikeVal').textContent   = fmtI(t.s_strike);
   document.getElementById('sStatus').textContent      = t.s_status || '—';
   document.getElementById('sReversalVal').textContent = fmt(t.s_trigger);
-  document.getElementById('sTarget').textContent      = (t.s_trigger && isFinite(t.s_trigger)) ? fmt(t.s_trigger + 50) : '—';
-  document.getElementById('sSL').textContent          = (t.s_trigger && isFinite(t.s_trigger)) ? fmt(t.s_trigger - 50) : '—';
+  document.getElementById('sTarget').textContent      = (t.s_target && isFinite(t.s_target)) ? fmt(t.s_target) : ((t.s_trigger && isFinite(t.s_trigger)) ? fmt(t.s_trigger + 50) : '—');
+  document.getElementById('sSL').textContent          = (t.s_sl && isFinite(t.s_sl)) ? fmt(t.s_sl) : ((t.s_trigger && isFinite(t.s_trigger)) ? fmt(t.s_trigger - 50) : '—');
 
   if (spot && t.s_trigger && isFinite(t.s_trigger)) {
     const diff = spot - t.s_trigger;
@@ -628,6 +645,73 @@ function updateUI(d) {
   checkTradeAlerts(trades);
 }
 
+// ── Live Spot Update from WebSocket Tick (Zero Latency) ──
+function updateLiveSpot(spot, dataTime) {
+  if (!spot || isNaN(spot) || spot <= 0) return;
+  const spotEl = document.getElementById('spotVal');
+  if (spotEl) {
+    if (window._prevLiveSpot !== undefined && window._prevLiveSpot !== null) {
+      if (spot > window._prevLiveSpot) spotEl.style.color = '#4ade80';
+      else if (spot < window._prevLiveSpot) spotEl.style.color = '#f87171';
+      setTimeout(() => { if (spotEl) spotEl.style.color = '#f8fafc'; }, 250);
+    }
+    window._prevLiveSpot = spot;
+    spotEl.textContent = fmt(spot);
+  }
+
+  if (dataTime) {
+    const dtEl = document.getElementById('dataTime');
+    if (dtEl) dtEl.textContent = 'Data: ' + (dataTime.length > 18 ? dataTime.slice(11, 19) : dataTime);
+  }
+
+  const t = window._currentTriggers || {};
+  if (t.r_trigger && isFinite(t.r_trigger)) {
+    const diff = spot - t.r_trigger;
+    const rDist = document.getElementById('rDist');
+    const rDistSpot = document.getElementById('rDistSpot');
+    const rDistBar = document.getElementById('rDistBar');
+    if (rDist) rDist.textContent = (diff > 0 ? '+' : '') + diff.toFixed(1) + ' pts';
+    if (rDistSpot) rDistSpot.textContent = 'Spot ' + fmt(spot);
+    if (rDistBar) rDistBar.style.width = Math.min(100, (Math.abs(diff) / 400) * 100).toFixed(0) + '%';
+  }
+
+  if (t.s_trigger && isFinite(t.s_trigger)) {
+    const diff = spot - t.s_trigger;
+    const sDist = document.getElementById('sDist');
+    const sDistSpot = document.getElementById('sDistSpot');
+    const sDistBar = document.getElementById('sDistBar');
+    if (sDist) sDist.textContent = (diff > 0 ? '+' : '') + diff.toFixed(1) + ' pts';
+    if (sDistSpot) sDistSpot.textContent = 'Spot ' + fmt(spot);
+    if (sDistBar) sDistBar.style.width = Math.min(100, (Math.abs(diff) / 400) * 100).toFixed(0) + '%';
+  }
+
+  const nearEl = document.getElementById('spotNear');
+  if (nearEl) {
+    const nr = t.r_trigger && isFinite(t.r_trigger) && Math.abs(spot - t.r_trigger) <= 25;
+    const ns = t.s_trigger && isFinite(t.s_trigger) && Math.abs(spot - t.s_trigger) <= 25;
+    if (nr || ns) { nearEl.style.display = 'inline'; nearEl.textContent = nr ? '⚡ R के पास!' : '⚡ S के पास!'; }
+    else { nearEl.style.display = 'none'; }
+  }
+
+  if (t.s_trigger && t.r_trigger && isFinite(t.s_trigger) && isFinite(t.r_trigger) && t.r_trigger !== t.s_trigger) {
+    const rawPct = ((spot - t.s_trigger) / (t.r_trigger - t.s_trigger)) * 100;
+    const pct = Math.max(1, Math.min(99, rawPct));
+    const fillEl = document.getElementById('progFill');
+    if (fillEl) {
+      fillEl.style.width = '100%';
+      fillEl.style.background = `linear-gradient(90deg, 
+        #7f1d1d 0%, 
+        #ef4444 ${pct - 0.8}%, 
+        #ffffff ${pct}%, 
+        #22c55e ${pct + 0.8}%, 
+        #064e3b 100%
+      )`;
+    }
+  }
+
+  checkApproachingTrades(spot, t.r_trigger, t.s_trigger);
+}
+
 // ── Trades Table Renderer (Symbol column optional) ──
 function renderTradesTable(trades, showSym) {
     const wrap = document.getElementById('tradesWrap');
@@ -640,7 +724,7 @@ function renderTradesTable(trades, showSym) {
     let html = '<table><thead><tr>';
     if (showSym) html += '<th>Symbol</th>';
     html += '<th>Type</th><th>Entry Time</th><th>Strike</th><th>Reversal</th>';
-    html += '<th>Entry Spot</th><th>Target</th><th>SL</th><th>Exit</th><th>Result</th><th>PnL</th>';
+    html += '<th>Entry Spot</th><th>Target</th><th>SL</th><th>Exit</th><th>Result</th><th>PnL</th><th>Case</th>';
     html += '</tr></thead><tbody>';
     const SYM_COLORS = { NIFTY:'#60a5fa', BANKNIFTY:'#f59e0b', FINNIFTY:'#a78bfa', MIDCPNIFTY:'#34d399' };
     const t = {}; // empty triggers for single-mode renders
@@ -672,11 +756,18 @@ function renderTradesTable(trades, showSym) {
         html += `<td><div class="exit-spot-text">${exitSpot}</div><div class="exit-time-text">${exitTime}</div></td>`;
         html += `<td><span class="badge ${bres}">${tr.result}</span></td>`;
         html += `<td class="${pc}">${tr.result==='OPEN'?'~':''}${(tr.pnl>=0&&!isSkip)?'+':''}${tr.pnl} pts${rsText}</td>`;
+        // Case Number cell — SL analysis के लिए
+        const caseColor = tr.result === 'SL' ? '#f87171' : '#94a3b8';
+        const caseBg    = tr.result === 'SL' ? 'rgba(248,113,113,0.1)' : 'rgba(255,255,255,0.04)';
+        html += tr.scenario_no != null
+            ? `<td><span style="font-size:11px;font-weight:700;color:${caseColor};background:${caseBg};padding:2px 7px;border-radius:5px;border:1px solid ${caseColor}33">C${tr.scenario_no}</span></td>`
+            : `<td style="color:#475569;font-size:11px">—</td>`;
         html += '</tr>';
     }
     html += '</tbody></table>';
     wrap.innerHTML = html;
 }
+
 // W/L Badge update
 function updateWL(trades) {
     const wins   = trades.filter(t => t.result === 'TARGET').length;
@@ -1056,16 +1147,27 @@ function connectWebSocketForLiveTrades() {
     };
 
     socket.onmessage = function(e) {
-        const data = JSON.parse(e.data);
-        if (data.message === "UPDATE_NOW" && data.symbol === sym) {
-            let now = Date.now();
-            // ⏳ चेक करें कि क्या पिछले कॉल को 2 सेकंड (2000ms) बीत चुके हैं?
-            if (now - _lastRefreshTime > 2000) {
-                _lastRefreshTime = now;
-                refresh(false);
-            } else {
-                console.log("⚡ Extra socket message skipped (Throttled).");
+        try {
+            const data = JSON.parse(e.data);
+            const currentSym = (typeof sym !== 'undefined' ? sym : 'NIFTY').trim().toUpperCase();
+
+            // 🟢 1. लाइव टिक आते ही CURRENT SPOT और R/S दूरी तुरंत अपडेट करें (Zero Latency)
+            if (data.spot_price && data.symbol && data.symbol.toUpperCase() === currentSym) {
+                updateLiveSpot(parseFloat(data.spot_price), data.data_time);
             }
+
+            // 🟢 2. अगर ट्रेड या लेवल अपडेट है तो पूरा टेबल रीफ्रेश करें
+            if ((data.message === "UPDATE_NOW" || data.message === "SR_UPDATE") && data.symbol && data.symbol.toUpperCase() === currentSym) {
+                let now = Date.now();
+                if (now - _lastRefreshTime > 2000) {
+                    _lastRefreshTime = now;
+                    refresh(false);
+                } else {
+                    console.log("⚡ Extra socket message skipped (Throttled).");
+                }
+            }
+        } catch(err) {
+            console.warn("WS message parse error:", err);
         }
     };
 

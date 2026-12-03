@@ -2,7 +2,6 @@
 # 🔹 List of all stock symbols for trading scripts
 symbols = [
     "NIFTY",
-    "BANKNIFTY","FINNIFTY", "MIDCPNIFTY",
     'ABCAPITAL', 'ADANIPOWER', 'AMBUJACEM', 'ANGELONE', 'ASHOKLEY', 'BANDHANBNK', 
     'BANKBARODA', 'BANKINDIA', 'BEL', 'BHEL', 'BIOCON', 'BPCL', 'CAMS', 'CANBK', 
     'CGPOWER', 'COALINDIA', 'CONCOR', 'CROMPTON', 'DABUR', 'DELHIVERY', 'DLF', 

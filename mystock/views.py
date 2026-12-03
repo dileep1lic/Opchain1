@@ -13,7 +13,7 @@ import requests
 from requests.exceptions import ConnectionError, SSLError, Timeout
 
 # ── Django ────────────────────────────────────────────────────────
-from asgiref.sync import async_to_sync
+from asgiref.sync import async_to_sync, sync_to_async
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.cache import caches
@@ -50,9 +50,15 @@ from .models import (
     TradingJournal,
     LtpLevels,
     StaticReversal,
+    market_view,
 )
 from .symbol import symbols as ALL_SYMBOLS
-from .trade_logic import get_master_levels
+from .trade_logic import (
+    get_master_levels,
+    get_bot_settings,
+    invalidate_bot_settings_cache,
+    compute_buffered_exit_levels,
+)
 from django.contrib.auth.decorators import user_passes_test
 from django.views.decorators.http import require_POST
 from django.contrib.auth.models import User
@@ -108,77 +114,35 @@ def safe_get(url, headers=None, params=None, retries=3, timeout=10):
 # 🚀 SMART CACHE OVERRIDE (FAILOVER MECHANISM)
 # ========================================================
 class SmartCache:
-    # def get(self, key, default=None):
-    #     try:
-    #         val = caches['default'].get(key)
-    #         if val is not None:
-    #             # 🟢 flush=True टर्मिनल को तुरंत प्रिंट दिखाने के लिए मजबूर करेगा
-    #             # print(f"✅ Cache Hit in REDIS for key: {key}", flush=True)
-    #             return val
-    #         # print(f"⚠️ Cache Miss in REDIS for key: {key}", flush=True)
-    #     except Exception as e:
-    #         print(f"🔴 REDIS SET ERROR: {e}", flush=True)
-    #         pass 
-        
-    #     try:
-    #         val = caches['db_cache'].get(key)
-    #         if val is not None:
-    #             # print(f"✅ Cache Hit in DATABASE for key: {key}", flush=True)
-    #             return val
-    #         # print(f"⚠️ Cache Miss in DATABASE for key: {key}", flush=True)
-    #     except Exception as e:
-    #         print(f"🔴 DB CACHE GET ERROR: {e}", flush=True)
-    #         pass
-            
-    #     return default
-
-    # def set(self, key, value, timeout=None):
-    #     try:
-    #         caches['default'].set(key, value, timeout)
-    #         # print(f"✅ Cache Set in Redis for key: {key}", flush=True)
-    #     except Exception as e:
-    #         print(f"🔴 REDIS SET ERROR ({key}): {e}", flush=True)
-    #         # pass
-    #     try:
-    #         caches['db_cache'].set(key, value, timeout)
-    #         # print(f"✅ Cache Set in Database for key: {key}", flush=True)
-    #     except Exception as e:
-    #         print(f"🔴 DB CACHE SET ERROR ({key}): {e}", flush=True)
-    #         # pass
 
     def get(self, key, default=None):
-        # ✅ पहले Redis try करो
         try:
             val = caches['default'].get(key)
             if val is not None:
                 return val
-            # Redis connected है, miss हुआ — DB try मत करो
-            return default          # ← यही बदलाव है
         except Exception as e:
-            # Redis ही down है — तब DB try करो
-            print(f"🔴 REDIS DOWN, DB fallback: {e}", flush=True)
-
+            logging.warning(f"Redis Cache Get Error for key '{key}': {e}")
+            print(f"Redis Cache Get Error for key '{key}': {e}")
         try:
-            return caches['db_cache'].get(key, default)
+            val = caches['db_cache'].get(key)
+            if val is not None:
+                return val
         except Exception as e:
-            print(f"🔴 DB CACHE GET ERROR: {e}", flush=True)
-            return default
-        
+            logging.warning(f"DB Cache Get Error for key '{key}': {e}")
+            print(f"DB Cache Get Error for key '{key}': {e}")
+        return default
+
     def set(self, key, value, timeout=None):
-        # ✅ पहले Redis में set करें
-        redis_ok = False
         try:
             caches['default'].set(key, value, timeout)
-            redis_ok = True
         except Exception as e:
-            print(f"🔴 REDIS SET ERROR ({key}): {e}", flush=True)
-
-        # ✅ सिर्फ तब DB cache में set करें जब Redis fail हो (Fallback only)
-        if not redis_ok:
-            try:
-                caches['db_cache'].set(key, value, timeout)
-            except Exception as e:
-                print(f"🔴 DB CACHE SET ERROR ({key}): {e}", flush=True)
+            logger.warning(f"Redis Cache Set Error for key '{key}': {e}")
+            print(f"Redis Cache Set Error for key '{key}': {e}")
+        try:
+            caches['db_cache'].set(key, value, timeout)
+        except Exception as e:
+            logger.warning(f"DB Cache Set Error for key '{key}': {e}")
+            print(f"DB Cache Set Error for key '{key}': {e}")
 
 cache = SmartCache()
 # ========================================================
@@ -372,13 +336,15 @@ def admin_status_api(request):
     # ── 4. Bot Settings — Cache करें ──
     settings_cache_key = 'bot_settings_v1'
     settings_data = cache.get(settings_cache_key)
-    if not settings_data:
-        settings, _ = BotSettings.objects.get_or_create(id=1)
+    if not settings_data or 'target_buffer' not in settings_data or 'sl_buffer' not in settings_data:
+        settings = get_bot_settings()
         settings_data = {
-            'target':    settings.default_target,
-            'sl':        settings.default_sl,
-            'buffer':    settings.reversal_buffer,
-            'user_name': getattr(settings, 'user_name', 'बॉस'),
+            'target':        settings.default_target,
+            'sl':            settings.default_sl,
+            'buffer':        settings.reversal_buffer,
+            'target_buffer': settings.target_buffer,
+            'sl_buffer':     settings.sl_buffer,
+            'user_name':     getattr(settings, 'user_name', 'बॉस'),
         }
         cache.set(settings_cache_key, settings_data, 60)  # 1 मिनट cache
 
@@ -409,12 +375,15 @@ def update_bot_settings_api(request):
             data = json.loads(request.body)
             settings, _ = BotSettings.objects.get_or_create(id=1)
             
-            if 'target' in data: settings.default_target = float(data['target'])
-            if 'sl' in data: settings.default_sl = float(data['sl'])
-            if 'buffer' in data: settings.reversal_buffer = float(data['buffer'])
+            if 'target' in data and data['target'] != '': settings.default_target = float(data['target'])
+            if 'sl' in data and data['sl'] != '': settings.default_sl = float(data['sl'])
+            if 'buffer' in data and data['buffer'] != '': settings.reversal_buffer = float(data['buffer'])
+            if 'target_buffer' in data and data['target_buffer'] != '': settings.target_buffer = float(data['target_buffer'])
+            if 'sl_buffer' in data and data['sl_buffer'] != '': settings.sl_buffer = float(data['sl_buffer'])
             if 'user_name' in data: settings.user_name = str(data['user_name'])
             
             settings.save()
+            invalidate_bot_settings_cache()
             return JsonResponse({'status': 'success', 'msg': 'Settings Updated Successfully!'})
         except Exception as e:
             return JsonResponse({'status': 'error', 'msg': str(e)})
@@ -938,6 +907,107 @@ def _get_nifty_chain_context(symbol='NIFTY'):
         return result
 
 
+def get_weakness_percentage(symbol, base_strike, target_strike, side):
+    """
+    Returns weakness percentage for target_strike or 2nd highest peak.
+    Uses fast cache first (0ms), then indexed DB lookup (1-5ms).
+    """
+    side = side.upper()
+    target = float(target_strike) if (target_strike and target_strike != base_strike) else None
+
+    # 1. Try cache (live_nifty_data_{symbol})
+    from django.core.cache import cache
+    live_data = cache.get(f'live_nifty_data_{symbol}')
+    if live_data and isinstance(live_data, list):
+        if target:
+            for r in live_data:
+                sp = float(r.get('Strike_Price') or 0)
+                if abs(sp - target) < 0.1:
+                    oi_p = float(r.get(f'{side}_OI_percent') or 0)
+                    vol_p = float(r.get(f'{side}_Volume_percent') or 0)
+                    pct = max(oi_p, vol_p)
+                    if pct > 0:
+                        return round(pct, 1)
+        else:
+            pcts = []
+            for r in live_data:
+                oi_p = float(r.get(f'{side}_OI_percent') or 0)
+                vol_p = float(r.get(f'{side}_Volume_percent') or 0)
+                p = max(oi_p, vol_p)
+                if 70.0 <= p < 99.9:
+                    pcts.append(p)
+            if pcts:
+                return round(max(pcts), 1)
+
+    # 2. Try fast indexed query in OptionChain DB
+    try:
+        from .models import OptionChain
+        from django.utils import timezone
+        from datetime import timedelta
+        now = timezone.now()
+        sym_upper = symbol.upper()
+        if target:
+            row = (
+                OptionChain.objects
+                .filter(Symbol=sym_upper, Strike_Price=target, Time__gte=now - timedelta(hours=2))
+                .order_by('-Time')
+                .values(f'{side}_OI_percent', f'{side}_Volume_percent')
+                .first()
+            )
+            if not row:
+                row = (
+                    OptionChain.objects
+                    .filter(Symbol=sym_upper, Strike_Price=target, Time__gte=now - timedelta(days=2))
+                    .order_by('-Time')
+                    .values(f'{side}_OI_percent', f'{side}_Volume_percent')
+                    .first()
+                )
+            if row:
+                oi_p = float(row.get(f'{side}_OI_percent') or 0)
+                vol_p = float(row.get(f'{side}_Volume_percent') or 0)
+                pct = max(oi_p, vol_p)
+                if pct > 0:
+                    return round(pct, 1)
+    except Exception:
+        pass
+    return 0.0
+
+
+def format_market_sr_status(raw_status, base_strike, target_strike, pct=0.0, is_shifted=False):
+    """
+    Formats S/R status string:
+    - Strips legacy 'Case XX' completely.
+    - Appends percentage e.g. '(96.5%)' if WTB or WTT.
+    - Appends target strike e.g. '→ 25200' if applicable.
+    - Adds 'SHIFTED ' prefix if shifted.
+    """
+    import re
+    s = str(raw_status or 'STRONG').strip()
+    s = re.sub(r'\(?Case\s*\d+\)?', '', s, flags=re.I).strip()
+    s = re.sub(r'→\s*\d+', '', s).strip()
+    s = re.sub(r'\(\s*\d+(?:\.\d+)?%\s*\)', '', s).strip()
+    s = re.sub(r'\b\d+(?:\.\d+)?%', '', s).strip()
+    s = s.strip()
+    if not s:
+        s = 'STRONG'
+
+    prefix = ''
+    if is_shifted and not s.upper().startswith('SHIFTED'):
+        prefix = 'SHIFTED '
+
+    pct_str = ''
+    if s.upper() in ('WTB', 'WTT') and pct and pct > 0:
+        p_val = round(pct, 1)
+        p_text = f'{int(p_val)}%' if p_val == int(p_val) else f'{p_val:.1f}%'
+        pct_str = f' ({p_text})'
+
+    target_str = ''
+    if target_strike and target_strike != base_strike and s.upper() in ('WTB', 'WTT'):
+        target_str = f' → {int(target_strike)}'
+
+    return f'{prefix}{s}{pct_str}{target_str}'.strip()
+
+
 @login_required
 def option_chain_dashboard(request):
     """
@@ -1020,8 +1090,207 @@ def _get_all_strikes_reversal_base(symbol, today_date):
 
     return base_data
 
+
+_SNAPSHOT_30M_CACHE = {}
+
+def _calculate_30m_gainers(symbol, display_data, latest_time, expiry_date=None):
+    """
+    मार्केट प्राइस से ±15 स्ट्राइक (display_data) के VOL और OI को कंपेयर करता है:
+    - 09:15 से 15:30 तक ही काम करता है।
+    - 09:15 से 09:45 (पहले 30 मिनट): आज के 09:15 (ओपनिंग) डेटा से तुलना करता है।
+    - 09:45 के बाद: ठीक 30 मिनट पुराने रोलिंग डेटा से तुलना करता है (हमेशा आज के दिन का)।
+    - 30 सेकंड के इन-मेमोरी और रेडिस कैश का उपयोग करता है।
+    """
+    if not display_data or not latest_time:
+        return
+
+    IST = pytz.timezone('Asia/Kolkata')
+    if timezone.is_aware(latest_time):
+        latest_time_ist = timezone.localtime(latest_time, IST)
+    else:
+        latest_time_ist = IST.localize(latest_time)
+
+    cur_date = latest_time_ist.date()
+    cur_time = latest_time_ist.time()
+
+    market_open_time = dt_time(9, 15, 0)
+    market_close_time = dt_time(15, 30, 0)
+    threshold_30m = dt_time(9, 45, 0)
+
+    # 15:30 तक ही ये काम करे (और 09:15 से पहले नहीं)
+    if cur_time < market_open_time or cur_time > market_close_time:
+        return
+
+    now_ts = time.time()
+    sym_upper = symbol.upper()
+    cache_key = f"{sym_upper}_{expiry_date}" if expiry_date else sym_upper
+    cache_entry = _SNAPSHOT_30M_CACHE.get(cache_key)
+
+    # 1. L1 (Memory) या L2 (Redis) से डेटा जांचें
+    if not cache_entry or (now_ts - cache_entry.get('ts', 0) > 30):
+        shared_cached = cache.get(f"snapshot_30m_{cache_key}")
+        if shared_cached:
+            _SNAPSHOT_30M_CACHE[cache_key] = shared_cached
+            cache_entry = shared_cached
+
+    # 2. अगर दोनों कैश में नहीं है, तभी केवल 1 बार डेटाबेस से लाएं
+    if not cache_entry or (now_ts - cache_entry.get('ts', 0) > 30):
+        today_open_dt = IST.localize(datetime.combine(cur_date, market_open_time))
+        is_initial_period = (cur_time < threshold_30m)
+
+        if is_initial_period:
+            # 🟢 9:15 से 9:45 (पहला आधा घंटा): आज का सबसे पहला उपलब्ध 9:15 का रिकॉर्ड लें
+            qs = OptionChain.objects.filter(
+                Symbol=sym_upper,
+                Time__gte=today_open_dt,
+                Time__lte=latest_time
+            )
+            if expiry_date:
+                qs = qs.filter(Expiry_Date=expiry_date)
+            time_rec = qs.order_by('Time').only('Time').first()
+        else:
+            # 🟢 9:45 के बाद (30 मिनट होने के बाद): ठीक 30 मिनट पुराना रिकॉर्ड (सिर्फ आज का)
+            target_time = latest_time - timedelta(minutes=30)
+            qs = OptionChain.objects.filter(
+                Symbol=sym_upper,
+                Time__gte=today_open_dt,
+                Time__lte=target_time
+            )
+            if expiry_date:
+                qs = qs.filter(Expiry_Date=expiry_date)
+            time_rec = qs.order_by('-Time').only('Time').first()
+
+            # Fallback: यदि 30m पुराना न मिले तो आज का 9:15 का पहला रिकॉर्ड
+            if not time_rec:
+                qs_fallback = OptionChain.objects.filter(
+                    Symbol=sym_upper,
+                    Time__gte=today_open_dt,
+                    Time__lte=latest_time
+                )
+                if expiry_date:
+                    qs_fallback = qs_fallback.filter(Expiry_Date=expiry_date)
+                time_rec = qs_fallback.order_by('Time').only('Time').first()
+
+        rows_30m_map = {}
+        if time_rec:
+            window = timedelta(seconds=5)
+            strikes = [
+                float(row.Strike_Price if hasattr(row, 'Strike_Price') else row['Strike_Price'])
+                for row in display_data
+            ]
+            q_rows = OptionChain.objects.filter(
+                Symbol=sym_upper,
+                Time__range=(time_rec.Time - window, time_rec.Time + window),
+                Strike_Price__in=strikes
+            ).values(
+                'Strike_Price',
+                'CE_OI', 'CE_OI_percent', 'CE_Volume', 'CE_Volume_percent',
+                'PE_OI', 'PE_OI_percent', 'PE_Volume', 'PE_Volume_percent'
+            )
+            for qr in q_rows:
+                rows_30m_map[float(qr['Strike_Price'])] = qr
+
+        new_entry = {
+            'ts': now_ts,
+            'time': time_rec.Time if time_rec else None,
+            'is_initial': is_initial_period,
+            'data': rows_30m_map
+        }
+        _SNAPSHOT_30M_CACHE[cache_key] = new_entry
+        try:
+            cache.set(f"snapshot_30m_{cache_key}", new_entry, timeout=30)
+        except Exception:
+            pass
+        cache_entry = new_entry
+
+    old_data = cache_entry.get('data') or {}
+    if not old_data:
+        return
+
+    is_init = cache_entry.get('is_initial', False)
+    time_label = "9:15 से" if is_init else "30m पहले"
+
+    metrics = [
+        ('CE_OI', 'CE_OI_percent', 'CE_OI_gainer'),
+        ('CE_Volume', 'CE_Volume_percent', 'CE_VOL_gainer'),
+        ('PE_OI', 'PE_OI_percent', 'PE_OI_gainer'),
+        ('PE_Volume', 'PE_Volume_percent', 'PE_VOL_gainer'),
+    ]
+
+    def _fmt_diff_pct(p):
+        p_round = round(p, 1)
+        return f"{int(p_round)}%" if p_round == int(p_round) else f"{p_round:.1f}%"
+
+    for val_key, pct_key, attr_name in metrics:
+        diff_list = []
+        for row in display_data:
+            sp = float(row.Strike_Price if hasattr(row, 'Strike_Price') else row['Strike_Price'])
+            old_r = old_data.get(sp)
+            if not old_r:
+                continue
+
+            cur_val = float(getattr(row, val_key) if hasattr(row, val_key) else (row.get(val_key) or 0)) or 0
+            old_val = float(old_r.get(val_key) or 0)
+            cur_pct = float(getattr(row, pct_key) if hasattr(row, pct_key) else (row.get(pct_key) or 0)) or 0
+            old_pct = float(old_r.get(pct_key) or 0)
+
+            diff = cur_val - old_val
+            if diff > 0:
+                pct_diff = cur_pct - old_pct
+                diff_list.append({
+                    'row': row,
+                    'sp': sp,
+                    'diff': diff,
+                    'cur_val': cur_val,
+                    'old_val': old_val,
+                    'cur_pct': cur_pct,
+                    'old_pct': old_pct,
+                    'pct_diff': pct_diff,
+                })
+
+        if not diff_list:
+            continue
+
+        diff_list.sort(key=lambda x: x['diff'], reverse=True)
+        top1 = diff_list[0]
+        top1_diff = top1['diff']
+
+        # Rank 1: 100% / diff in %
+        p1_str = _fmt_diff_pct(top1['pct_diff'])
+        top1_data = {
+            'rank': 1,
+            'rel_pct': "100%",
+            'pct_diff': p1_str,
+            'text': f"100% / {p1_str}",
+            'title': f"Rank 1 ({time_label}: {int(top1['old_val']):,} ({top1['old_pct']}%) -> अब: {int(top1['cur_val']):,} ({top1['cur_pct']}%) | बढ़त: +{int(top1['diff']):,})"
+        }
+        if hasattr(top1['row'], 'Strike_Price'):
+            setattr(top1['row'], attr_name, top1_data)
+        else:
+            top1['row'][attr_name] = top1_data
+
+        # Rank 2: ((diff2 / diff1) * 100)% / diff in %
+        if len(diff_list) > 1 and top1_diff > 0:
+            top2 = diff_list[1]
+            rel_val = round((top2['diff'] / top1_diff) * 100, 2)
+            rel_str = f"{int(rel_val)}%" if rel_val == int(rel_val) else f"{rel_val:.2f}%"
+            p2_str = _fmt_diff_pct(top2['pct_diff'])
+            top2_data = {
+                'rank': 2,
+                'rel_pct': rel_str,
+                'pct_diff': p2_str,
+                'text': f"{rel_str} / {p2_str}",
+                'title': f"Rank 2 ({time_label}: {int(top2['old_val']):,} ({top2['old_pct']}%) -> अब: {int(top2['cur_val']):,} ({top2['cur_pct']}%) | बढ़त: +{int(top2['diff']):,})"
+            }
+            if hasattr(top2['row'], 'Strike_Price'):
+                setattr(top2['row'], attr_name, top2_data)
+            else:
+                top2['row'][attr_name] = top2_data
+
+
 @login_required
 def table_update_api(request):
+
     """
     AJAX table refresh — shared helper + ETag cache.
     
@@ -1058,13 +1327,160 @@ def table_update_api(request):
             total_ce_coi=Sum('CE_COI'),
             total_pe_coi=Sum('PE_COI')
         )
-
-    # 🟢 SR Data (symbol-specific)
-    latest_sr = LiveSRData.objects.filter(Symbol=symbol).order_by('-Time').first()
+        # अगली request के लिए cache में save करें (30 सेकंड)
+        if totals:
+            cache.set(f'live_nifty_totals_{symbol}', totals, 30)
 
     # 🟢 Calculate % change of reversal values from 9:20 base
     today_date = latest_time.date() if timezone.is_aware(latest_time) else timezone.make_aware(latest_time).date()
-    # (Because latest_time from OptionChain is usually the row's Time)
+
+    # 🟢 SR Data from Market View Service (Cache / Database)
+    mv_data = cache.get(f'market_view_{symbol}')
+    if not mv_data:
+        mv_data = cache.get(f'prev_market_view_entry_{symbol}')
+    if not mv_data and expiry_date:
+        mv_data = cache.get(f'prev_market_view_entry_{symbol}_{expiry_date}')
+
+    if not mv_data:
+        import datetime as dt_mod
+        start_ms = int(dt_mod.datetime.combine(today_date, dt_mod.time.min).timestamp() * 1000)
+        end_ms = int(dt_mod.datetime.combine(today_date, dt_mod.time.max).timestamp() * 1000)
+
+        mv_obj = (
+            market_view.objects
+            .filter(underlyingAsset__iexact=symbol, ltt_index__range=(start_ms, end_ms))
+            .order_by('-ltt_index')
+            .first()
+        )
+        if not mv_obj:
+            mv_obj = market_view.objects.filter(underlyingAsset__iexact=symbol).order_by('-ltt_index').first()
+        if not mv_obj:
+            mv_obj = market_view.objects.order_by('-ltt_index').first()
+
+        if mv_obj:
+            mv_data = {
+                'safe_top_strike': mv_obj.safe_top_strike,
+                'safe_bottom_strike': mv_obj.safe_bottom_strike,
+                'risky_top_strike': mv_obj.risky_top_strike,
+                'risky_bottom_strike': mv_obj.risky_bottom_strike,
+                'safe_top_price': mv_obj.safe_top_price,
+                'safe_bottom_price': mv_obj.safe_bottom_price,
+                'scenario_no': mv_obj.scenario_no,
+                'resistance_strike': mv_obj.resistance_strike,
+                'resistance_status': mv_obj.resistance_status,
+                'resistance_status_strike': mv_obj.resistance_status_strike,
+                'support_strike': mv_obj.support_strike,
+                'support_status': mv_obj.support_status,
+                'support_status_strike': mv_obj.support_status_strike,
+                'resistance_view': mv_obj.resistance_view,
+                'support_view': mv_obj.support_view,
+                'final_view': mv_obj.final_view,
+                'resistance_shifting_status': mv_obj.resistance_shifting_status,
+                'support_shifting_status': mv_obj.support_shifting_status,
+                'resistance_is_shifted': getattr(mv_obj, 'resistance_is_shifted', False),
+                'support_is_shifted': getattr(mv_obj, 'support_is_shifted', False),
+            }
+
+    if mv_data:
+        r_strike = float(mv_data.get('resistance_strike') or 0)
+        s_strike = float(mv_data.get('support_strike') or 0)
+        safe_top = float(mv_data.get('safe_top_strike') or 0)
+        safe_bot = float(mv_data.get('safe_bottom_strike') or 0)
+        r_status = str(mv_data.get('resistance_status') or 'STRONG')
+        s_status = str(mv_data.get('support_status') or 'STRONG')
+        r_target = float(mv_data.get('resistance_status_strike') or 0)
+        s_target = float(mv_data.get('support_status_strike') or 0)
+        scenario_no = mv_data.get('scenario_no') or 0
+        final_view = mv_data.get('final_view') or ''
+        safe_top_price = mv_data.get('safe_top_price')
+        safe_bottom_price = mv_data.get('safe_bottom_price')
+
+        # trade_logic के get_master_levels से entry levels और shifts लें
+        master_levels = None
+        try:
+            master_levels = get_master_levels(symbol, today_date, use_cache=True)
+        except Exception:
+            pass
+
+        r_entry = master_levels["R"].get("entry") if (master_levels and master_levels.get("R")) else safe_top_price
+        s_entry = master_levels["S"].get("entry") if (master_levels and master_levels.get("S")) else safe_bottom_price
+
+        r_pct = float(mv_data.get('resistance_percent') or 0.0)
+        s_pct = float(mv_data.get('support_percent') or 0.0)
+        if r_pct <= 0 and r_status in ['WTB', 'WTT']:
+            r_pct = get_weakness_percentage(symbol, r_strike, r_target, 'CE')
+        if s_pct <= 0 and s_status in ['WTB', 'WTT']:
+            s_pct = get_weakness_percentage(symbol, s_strike, s_target, 'PE')
+
+        is_r_shifted = bool(mv_data.get('resistance_is_shifted'))
+        is_s_shifted = bool(mv_data.get('support_is_shifted'))
+
+        if not is_r_shifted:
+            r_shift_text = str(mv_data.get('resistance_shifting_status') or '')
+            if "SHIFTED" in r_shift_text.upper():
+                is_r_shifted = True
+            elif r_shift_text == 'Continue':
+                last_r_evt = market_view.objects.filter(
+                    underlyingAsset__iexact=symbol
+                ).exclude(resistance_shifting_status__in=['Continue', None, '']).order_by('-ltt_index').values_list('resistance_shifting_status', flat=True).first()
+                if last_r_evt and "SHIFTED" in last_r_evt.upper():
+                    is_r_shifted = True
+
+        if not is_s_shifted:
+            s_shift_text = str(mv_data.get('support_shifting_status') or '')
+            if "SHIFTED" in s_shift_text.upper():
+                is_s_shifted = True
+            elif s_shift_text == 'Continue':
+                last_s_evt = market_view.objects.filter(
+                    underlyingAsset__iexact=symbol
+                ).exclude(support_shifting_status__in=['Continue', None, '']).order_by('-ltt_index').values_list('support_shifting_status', flat=True).first()
+                if last_s_evt and "SHIFTED" in last_s_evt.upper():
+                    is_s_shifted = True
+
+        if master_levels:
+            if "SHIFTED" in str(master_levels.get("R", {}).get("status", "")).upper():
+                is_r_shifted = True
+            if "SHIFTED" in str(master_levels.get("S", {}).get("status", "")).upper():
+                is_s_shifted = True
+
+        res_status = format_market_sr_status(r_status, r_strike, r_target, r_pct, is_r_shifted)
+        sup_status = format_market_sr_status(s_status, s_strike, s_target, s_pct, is_s_shifted)
+
+        sr_data = {
+            'resistance_strike': r_strike or safe_top,
+            'resistance_status': res_status,
+            'supprt_strike': s_strike or safe_bot,
+            'support_strike': s_strike or safe_bot,
+            'supprt_status': sup_status,
+            'support_status': sup_status,
+            'scenario_no': scenario_no,
+            'final_view': final_view,
+            'safe_top_strike': safe_top,
+            'safe_bottom_strike': safe_bot,
+            'safe_top_price': safe_top_price,
+            'safe_bottom_price': safe_bottom_price,
+            'r_entry': r_entry,
+            's_entry': s_entry,
+        }
+    else:
+        # 🟢 सुरक्षित फॉलबैक: market_view में भी डेटा न हो तो सुरक्षित डिफ़ॉल्ट डिक्शनरी
+        sr_data = {
+            'resistance_strike': 0,
+            'resistance_status': 'Waiting...',
+            'supprt_strike': 0,
+            'support_strike': 0,
+            'supprt_status': 'Waiting...',
+            'support_status': 'Waiting...',
+            'scenario_no': 0,
+            'final_view': '',
+            'safe_top_strike': 0,
+            'safe_bottom_strike': 0,
+            'safe_top_price': None,
+            'safe_bottom_price': None,
+            'r_entry': None,
+            's_entry': None,
+        }
+
     try:
         base_reversals = _get_all_strikes_reversal_base(symbol, today_date)
     except Exception as e:
@@ -1072,7 +1488,6 @@ def table_update_api(request):
         base_reversals = {}
         
     for row in display_data:
-        # Convert row (dictionary or object) to mutable if needed. In _get_nifty_chain_context, display_data has objects.
         sp = float(row.Strike_Price) if hasattr(row, 'Strike_Price') else float(row['Strike_Price'])
         
         ce_rev = row.Reversl_Ce if hasattr(row, 'Reversl_Ce') else row['Reversl_Ce']
@@ -1112,12 +1527,18 @@ def table_update_api(request):
             row['CE_Rev_Pct'] = ce_pct
             row['PE_Rev_Pct'] = pe_pct
 
+    # 🟢 30-मिनट VOL और OI Gainer कैलकुलेशन (±15 स्ट्राइक्स के लिए)
+    try:
+        _calculate_30m_gainers(symbol, display_data, latest_time, expiry_date)
+    except Exception as e:
+        print(f"Error in _calculate_30m_gainers [{symbol}]: {e}")
+
     context = {
         'data': display_data,
         'latest_time': latest_time,
         'spot': spot_price,
         'expiry_date': expiry_date,
-        'sr_data': latest_sr,
+        'sr_data': sr_data,
         **totals  # Dictionary के रूप में totals पास करें
     }
     # (render context और response return करें)
@@ -1126,7 +1547,8 @@ def table_update_api(request):
     response['Cache-Control'] = 'no-cache'
     response['Vary'] = 'Accept-Encoding'   # GZip के साथ correct caching
     return response
-    
+
+
 @login_required
 def toggle_sync(request, loop_name):
     """Loop चालू/बंद करने का API — FIX: .get() → get_or_create() (DoesNotExist crash fix)"""
@@ -1267,6 +1689,12 @@ def stock_search_view(request):
                 row.is_spot_divider = True 
                 break
     
+    # 🟢 30-मिनट VOL और OI Gainer कैलकुलेशन
+    try:
+        _calculate_30m_gainers(symbol, display_data, latest_time, selected_expiry)
+    except Exception as e:
+        print(f"Error in _calculate_30m_gainers [search_dashboard]: {e}")
+
     context = {
         'data': display_data, 
         'symbol': symbol, 
@@ -1297,47 +1725,111 @@ def trigger_expiry_update(request):
         
     return JsonResponse({"status": "success", "message": "Expiry dates updated successfully!"})
 
+def _parse_expiry_param(expiry_str):
+    """
+    Expiry date string को datetime.date ऑब्जेक्ट में बदलता है।
+    विभिन्न फॉर्मेट्स को सपोर्ट करता है:
+    - '2026-11-23' (YYYY-MM-DD)
+    - '23-Nov-2026' (d-b-Y)
+    - '23-Nov' (d-b)
+    - '23-November-2026' (d-B-Y)
+    - '23-November' (d-B)
+    - '23/11/2026' (d/m/Y)
+    """
+    if not expiry_str:
+        return None
+    expiry_str = str(expiry_str).strip()
+    if not expiry_str:
+        return None
+    today = timezone.localdate()
+    for fmt in ('%Y-%m-%d', '%d-%b-%Y', '%d-%b', '%d-%B-%Y', '%d-%B', '%d/%m/%Y', '%Y/%m/%d'):
+        try:
+            d_str = expiry_str
+            if fmt in ('%d-%b', '%d-%B') and len(expiry_str.split('-')) == 2:
+                d_str = f"{expiry_str}-{today.year}"
+                fmt_to_use = '%d-%b-%Y' if fmt == '%d-%b' else '%d-%B-%Y'
+            else:
+                fmt_to_use = fmt
+            return datetime.strptime(d_str, fmt_to_use).date()
+        except Exception:
+            continue
+    return None
+
 def specific_strike_oi_data(request):
     symbol = request.GET.get('symbol', 'NIFTY')
     strike_price = request.GET.get('strike')
+    expiry_date = request.GET.get('expiry')
 
     if not strike_price:
         return JsonResponse({"error": "Strike required"}, status=400)
 
     ist = pytz.timezone('Asia/Kolkata')
     today = timezone.localdate()
+    target_date = today
+    day_start = timezone.make_aware(datetime.combine(target_date, dt_time.min), ist)
+    day_end = timezone.make_aware(datetime.combine(target_date, dt_time.max), ist)
 
-    # 1. 9:15 से 15:30 तक 1 मिनट के फिक्स टाइम स्लॉट्स बनाना
+    # 1. Base Query filter
+    parsed_expiry = _parse_expiry_param(expiry_date)
+    qs = OptionChain.objects.filter(
+        Symbol=symbol,
+        Strike_Price=strike_price,
+        Time__gte=day_start,
+        Time__lte=day_end
+    )
+    if parsed_expiry:
+        qs_exp = qs.filter(Expiry_Date=parsed_expiry)
+        if qs_exp.exists():
+            qs = qs_exp
+
+    # Weekend / Off-market fallback: अगर आज कोई डेटा नहीं मिला, तो अंतिम उपलब्ध तारीख का डेटा लें
+    if not qs.exists():
+        latest_entry = OptionChain.objects.filter(Symbol=symbol, Strike_Price=strike_price).order_by('-Time').first()
+        if not latest_entry:
+            latest_entry = OptionChain.objects.filter(Symbol=symbol).order_by('-Time').first()
+        if latest_entry and latest_entry.Time:
+            target_date = timezone.localtime(latest_entry.Time, ist).date()
+            day_start = timezone.make_aware(datetime.combine(target_date, dt_time.min), ist)
+            day_end = timezone.make_aware(datetime.combine(target_date, dt_time.max), ist)
+            qs = OptionChain.objects.filter(
+                Symbol=symbol,
+                Strike_Price=strike_price,
+                Time__gte=day_start,
+                Time__lte=day_end
+            )
+            if parsed_expiry:
+                qs_exp = qs.filter(Expiry_Date=parsed_expiry)
+                if qs_exp.exists():
+                    qs = qs_exp
+
+    # 2. 9:15 से 15:30 तक 1 मिनट के फिक्स टाइम स्लॉट्स बनाना
     master_times = []
-    current = datetime.combine(today, dt_time(9, 15))
-    end_time = datetime.combine(today, dt_time(15, 30))
+    current = datetime.combine(target_date, dt_time(9, 15))
+    end_time = datetime.combine(target_date, dt_time(15, 30))
     
     while current <= end_time:
         master_times.append(current.strftime("%H:%M"))
         current += timedelta(minutes=1) # 1 मिनट का अंतराल
 
-    # 2. डेटाबेस से डेटा निकालना
-    db_data = OptionChain.objects.filter(
-        Symbol=symbol,
-        Strike_Price=strike_price,
-        Time__date=today
-    ).order_by('Time')
+    db_data = list(qs.order_by('Time').values(
+        'Time', 'CE_OI', 'PE_OI', 'CE_OI_percent', 'PE_OI_percent'
+    ))
 
-    if not db_data.exists():
+    if not db_data:
         return JsonResponse({"error": "No data found"}, status=404)
 
     # डेटा में उपलब्ध सबसे आखिरी समय (ताकि भविष्य को खाली रखा जा सके)
-    latest_db_time = timezone.localtime(db_data.last().Time, ist).strftime("%H:%M")
+    latest_db_time = timezone.localtime(db_data[-1]['Time'], ist).strftime("%H:%M")
 
-    # 3. डेटा को डिक्शनरी में मैप करना
+    # 3. डेटा को डिक्शनरी में मैप करना (Total OI के लिए सही CE_OI और PE_OI मैप करना)
     data_map = {}
     for entry in db_data:
-        t_str = timezone.localtime(entry.Time, ist).strftime("%H:%M")
+        t_str = timezone.localtime(entry['Time'], ist).strftime("%H:%M")
         data_map[t_str] = {
-            "ce_oi": entry.CE_COI,
-            "pe_oi": entry.PE_OI,
-            "ce_pct": entry.CE_OI_percent, # यहाँ मॉडल के हिसाब से फील्ड नाम चेक कर लें
-            "pe_pct": entry.PE_OI_percent,
+            "ce_oi": entry['CE_OI'],
+            "pe_oi": entry['PE_OI'],
+            "ce_pct": entry['CE_OI_percent'],
+            "pe_pct": entry['PE_OI_percent'],
         }
 
     # 4. Forward Fill Logic (पिछली वैल्यू भरना)
@@ -1382,51 +1874,86 @@ def specific_strike_oi_data(request):
 def render_chart_page(request):
     return render(request, 'mystock/oi_chart_js.html', {
         'symbol': request.GET.get('symbol'),
-        'strike': request.GET.get('strike')
+        'strike': request.GET.get('strike'),
+        'expiry': request.GET.get('expiry', '')
     })
 
 # 1. API View (जो सिर्फ डेटा देगा)
 def specific_strike_coi_data(request):
     symbol = request.GET.get('symbol', 'NIFTY')
     strike_price = request.GET.get('strike')
+    expiry_date = request.GET.get('expiry')
 
     if not strike_price:
         return JsonResponse({"error": "Strike required"}, status=400)
 
     ist = pytz.timezone('Asia/Kolkata')
     today = timezone.localdate()
+    target_date = today
+    day_start = timezone.make_aware(datetime.combine(target_date, dt_time.min), ist)
+    day_end = timezone.make_aware(datetime.combine(target_date, dt_time.max), ist)
 
-    # 1. 9:15 से 15:30 तक 1 मिनट के फिक्स टाइम स्लॉट्स बनाना
+    # 1. Base Query filter
+    parsed_expiry = _parse_expiry_param(expiry_date)
+    qs = OptionChain.objects.filter(
+        Symbol=symbol,
+        Strike_Price=strike_price,
+        Time__gte=day_start,
+        Time__lte=day_end
+    )
+    if parsed_expiry:
+        qs_exp = qs.filter(Expiry_Date=parsed_expiry)
+        if qs_exp.exists():
+            qs = qs_exp
+
+    # Weekend / Off-market fallback: अगर आज कोई डेटा नहीं मिला, तो अंतिम उपलब्ध तारीख का डेटा लें
+    if not qs.exists():
+        latest_entry = OptionChain.objects.filter(Symbol=symbol, Strike_Price=strike_price).order_by('-Time').first()
+        if not latest_entry:
+            latest_entry = OptionChain.objects.filter(Symbol=symbol).order_by('-Time').first()
+        if latest_entry and latest_entry.Time:
+            target_date = timezone.localtime(latest_entry.Time, ist).date()
+            day_start = timezone.make_aware(datetime.combine(target_date, dt_time.min), ist)
+            day_end = timezone.make_aware(datetime.combine(target_date, dt_time.max), ist)
+            qs = OptionChain.objects.filter(
+                Symbol=symbol,
+                Strike_Price=strike_price,
+                Time__gte=day_start,
+                Time__lte=day_end
+            )
+            if parsed_expiry:
+                qs_exp = qs.filter(Expiry_Date=parsed_expiry)
+                if qs_exp.exists():
+                    qs = qs_exp
+
+    # 2. 9:15 से 15:30 तक 1 मिनट के फिक्स टाइम स्लॉट्स बनाना
     master_times = []
-    current = datetime.combine(today, dt_time(9, 15))
-    end_time = datetime.combine(today, dt_time(15, 30))
+    current = datetime.combine(target_date, dt_time(9, 15))
+    end_time = datetime.combine(target_date, dt_time(15, 30))
     
     while current <= end_time:
         master_times.append(current.strftime("%H:%M"))
         current += timedelta(minutes=1) # 1 मिनट का अंतराल
 
-    # 2. डेटाबेस से डेटा निकालना
-    db_data = OptionChain.objects.filter(
-        Symbol=symbol,
-        Strike_Price=strike_price,
-        Time__date=today
-    ).order_by('Time')
+    db_data = list(qs.order_by('Time').values(
+        'Time', 'CE_COI', 'PE_COI', 'CE_COI_percent', 'PE_COI_percent'
+    ))
 
-    if not db_data.exists():
+    if not db_data:
         return JsonResponse({"error": "No data found"}, status=404)
 
     # डेटा में उपलब्ध सबसे आखिरी समय (ताकि भविष्य को खाली रखा जा सके)
-    latest_db_time = timezone.localtime(db_data.last().Time, ist).strftime("%H:%M")
+    latest_db_time = timezone.localtime(db_data[-1]['Time'], ist).strftime("%H:%M")
 
     # 3. डेटा को डिक्शनरी में मैप करना
     data_map = {}
     for entry in db_data:
-        t_str = timezone.localtime(entry.Time, ist).strftime("%H:%M")
+        t_str = timezone.localtime(entry['Time'], ist).strftime("%H:%M")
         data_map[t_str] = {
-            "ce_coi": entry.CE_COI,
-            "pe_coi": entry.PE_COI,
-            "ce_pct": entry.CE_OI_percent, # यहाँ मॉडल के हिसाब से फील्ड नाम चेक कर लें
-            "pe_pct": entry.PE_OI_percent,
+            "ce_coi": entry['CE_COI'],
+            "pe_coi": entry['PE_COI'],
+            "ce_pct": entry['CE_COI_percent'],
+            "pe_pct": entry['PE_COI_percent'],
         }
 
     # 4. Forward Fill Logic (पिछली वैल्यू भरना)
@@ -1472,51 +1999,86 @@ def specific_strike_coi_data(request):
 def render_chart_page_coi(request):
     return render(request, 'mystock/coi_chart_js.html', {
         'symbol': request.GET.get('symbol'),
-        'strike': request.GET.get('strike')
+        'strike': request.GET.get('strike'),
+        'expiry': request.GET.get('expiry', '')
     })
 
 # 1. API View (जो सिर्फ डेटा देगा)
 def specific_strike_ltp_data(request):
     symbol = request.GET.get('symbol', 'NIFTY')
     strike_price = request.GET.get('strike')
+    expiry_date = request.GET.get('expiry')
 
     if not strike_price:
         return JsonResponse({"error": "Strike required"}, status=400)
 
     ist = pytz.timezone('Asia/Kolkata')
     today = timezone.localdate()
+    target_date = today
+    day_start = timezone.make_aware(datetime.combine(target_date, dt_time.min), ist)
+    day_end = timezone.make_aware(datetime.combine(target_date, dt_time.max), ist)
 
-    # 1. 9:15 से 15:30 तक 1 मिनट के फिक्स टाइम स्लॉट्स बनाना
+    # 1. Base Query filter
+    parsed_expiry = _parse_expiry_param(expiry_date)
+    qs = OptionChain.objects.filter(
+        Symbol=symbol,
+        Strike_Price=strike_price,
+        Time__gte=day_start,
+        Time__lte=day_end
+    )
+    if parsed_expiry:
+        qs_exp = qs.filter(Expiry_Date=parsed_expiry)
+        if qs_exp.exists():
+            qs = qs_exp
+
+    # Weekend / Off-market fallback: अगर आज कोई डेटा नहीं मिला, तो अंतिम उपलब्ध तारीख का डेटा लें
+    if not qs.exists():
+        latest_entry = OptionChain.objects.filter(Symbol=symbol, Strike_Price=strike_price).order_by('-Time').first()
+        if not latest_entry:
+            latest_entry = OptionChain.objects.filter(Symbol=symbol).order_by('-Time').first()
+        if latest_entry and latest_entry.Time:
+            target_date = timezone.localtime(latest_entry.Time, ist).date()
+            day_start = timezone.make_aware(datetime.combine(target_date, dt_time.min), ist)
+            day_end = timezone.make_aware(datetime.combine(target_date, dt_time.max), ist)
+            qs = OptionChain.objects.filter(
+                Symbol=symbol,
+                Strike_Price=strike_price,
+                Time__gte=day_start,
+                Time__lte=day_end
+            )
+            if parsed_expiry:
+                qs_exp = qs.filter(Expiry_Date=parsed_expiry)
+                if qs_exp.exists():
+                    qs = qs_exp
+
+    # 2. 9:15 से 15:30 तक 1 मिनट के फिक्स टाइम स्लॉट्स बनाना
     master_times = []
-    current = datetime.combine(today, dt_time(9, 15))
-    end_time = datetime.combine(today, dt_time(15, 30))
+    current = datetime.combine(target_date, dt_time(9, 15))
+    end_time = datetime.combine(target_date, dt_time(15, 30))
     
     while current <= end_time:
         master_times.append(current.strftime("%H:%M"))
         current += timedelta(minutes=1) # 1 मिनट का अंतराल
 
-    # 2. डेटाबेस से डेटा निकालना
-    db_data = OptionChain.objects.filter(
-        Symbol=symbol,
-        Strike_Price=strike_price,
-        Time__date=today
-    ).order_by('Time')
+    db_data = list(qs.order_by('Time').values(
+        'Time', 'CE_LTP', 'PE_LTP', 'CE_CLTP', 'PE_CLTP'
+    ))
 
-    if not db_data.exists():
+    if not db_data:
         return JsonResponse({"error": "No data found"}, status=404)
 
     # डेटा में उपलब्ध सबसे आखिरी समय (ताकि भविष्य को खाली रखा जा सके)
-    latest_db_time = timezone.localtime(db_data.last().Time, ist).strftime("%H:%M")
+    latest_db_time = timezone.localtime(db_data[-1]['Time'], ist).strftime("%H:%M")
 
     # 3. डेटा को डिक्शनरी में मैप करना
     data_map = {}
     for entry in db_data:
-        t_str = timezone.localtime(entry.Time, ist).strftime("%H:%M")
+        t_str = timezone.localtime(entry['Time'], ist).strftime("%H:%M")
         data_map[t_str] = {
-            "ce_ltp": entry.CE_LTP,
-            "pe_ltp": entry.PE_LTP,
-            "ce_cltp": entry.CE_CLTP, # यहाँ मॉडल के हिसाब से फील्ड नाम चेक कर लें
-            "pe_cltp": entry.PE_CLTP,
+            "ce_ltp": entry['CE_LTP'],
+            "pe_ltp": entry['PE_LTP'],
+            "ce_cltp": entry['CE_CLTP'],
+            "pe_cltp": entry['PE_CLTP'],
         }
 
     # 4. Forward Fill Logic (पिछली वैल्यू भरना)
@@ -1560,9 +2122,26 @@ def specific_strike_ltp_data(request):
 # 2. अपने चार्ट पेज वाले फंक्शन के ऊपर यह लाइन लिखें
 @xframe_options_exempt
 def render_chart_page_ltp(request):
+    symbol = request.GET.get('symbol', 'NIFTY')
+    strike = request.GET.get('strike')
+    r_strike = 0
+    s_strike = 0
+    try:
+        from .trade_logic import get_master_levels
+        from django.utils import timezone
+        today = timezone.now().date()
+        ml = get_master_levels(symbol, today, use_cache=True)
+        if ml:
+            r_strike = float(ml.get('R', {}).get('strike') or 0)
+            s_strike = float(ml.get('S', {}).get('strike') or 0)
+    except Exception:
+        pass
+
     return render(request, 'mystock/ltp_chart_js.html', {
-        'symbol': request.GET.get('symbol'),
-        'strike': request.GET.get('strike')
+        'symbol': symbol,
+        'strike': strike,
+        'r_strike': r_strike,
+        's_strike': s_strike,
     })
 
 
@@ -1609,35 +2188,31 @@ def get_reversal_lines(symbol: str, from_date: str, to_date: str):
             datetime.strptime(to_date,   '%Y-%m-%d').date(), dt_time.max))
 
         # =======================================================
-        # 1. 🟢 मास्टर S/R स्ट्राइक निकालना (trade_logic से, सही logic)
-        #    पुराना sr_timeline loop हटाया — वो simplified था और mismatch देता था
+        # 1. 🟢 मास्टर S/R स्ट्राइक निकालना (trade_logic Cache / DB से)
         # =======================================================
-        latest_sr = LiveSRData.objects.filter(
-            Symbol=symbol, Time__gte=day_start, Time__lte=day_end
-        ).order_by('-Time').first()
-
-        if not latest_sr:
-            return []
-
-        master_levels = get_master_levels(symbol, day_start.date())
+        master_levels = get_master_levels(symbol, day_start.date(), use_cache=True)
         if not master_levels:
             return []
 
         # ✅ FIX 1: eff_res_strike और eff_sup_strike सिर्फ master_levels से लो
-        # (trade_logic.py का full 25+ condition वाला logic यहाँ पहले से run हो चुका है)
-        # 🚀 THE FIX: यहाँ float() लगाना बहुत ज़रूरी है ताकि आगे TypeError न आए
-        eff_res_strike = float(master_levels["R"]["strike"] or 0)
-        eff_sup_strike = float(master_levels["S"]["strike"] or 0)
-        # print(f"🔹 {symbol} | Master Levels: R={eff_res_strike}, S={eff_sup_strike}")
+        eff_res_strike = float(master_levels.get("R", {}).get("strike") or 0)
+        eff_sup_strike = float(master_levels.get("S", {}).get("strike") or 0)
 
-        # ✅ इसे भी float में कर लें ताकि एकदम सुरक्षित रहे
-        current_res_val = float(master_levels["R"]["entry"] or 0)
-        current_sup_val = float(master_levels["S"]["entry"] or 0)
-        # print(f"🔹 {symbol} | Master Levels: R_val={current_res_val}, S_val={current_sup_val}")
+        # ✅ Reversal values भी master_levels से लो
+        current_res_val = float(master_levels.get("R", {}).get("entry") or 0)
+        current_sup_val = float(master_levels.get("S", {}).get("entry") or 0)
+
+        if not eff_res_strike and not eff_sup_strike and not current_res_val and not current_sup_val:
+            return []
 
         # DB query range: effective strikes के आसपास की सभी strikes
-        global_low  = min(eff_sup_strike, eff_res_strike) - step
-        global_high = max(eff_sup_strike, eff_res_strike) + step
+        valid_strikes = [s for s in (eff_sup_strike, eff_res_strike) if s > 0]
+        if valid_strikes:
+            global_low  = min(valid_strikes) - step
+            global_high = max(valid_strikes) + step
+        else:
+            global_low  = 0
+            global_high = 0
 
         # =======================================================
         # 2. 🟢 आसपास की strikes की Latest Reversal Value निकालना
@@ -1806,17 +2381,19 @@ def reversal_lines_api(request):
 
     # Live reversal lines fetch करें (get_reversal_lines internally cache करता है)
     lines = get_reversal_lines(symbol, from_date, to_date)
+    master_levels = get_master_levels(symbol, from_date, use_cache=True)
 
     # एक simple hash बनाएं ताकि frontend detect कर सके कि कुछ बदला या नहीं
     import hashlib, json
     lines_hash = hashlib.md5(json.dumps(lines, sort_keys=True, default=str).encode()).hexdigest()[:8]
 
     return JsonResponse({
-        "symbol":      symbol,
-        "from_date":   from_date,
-        "to_date":     to_date,
-        "lines_hash":  lines_hash,
+        "symbol":         symbol,
+        "from_date":      from_date,
+        "to_date":        to_date,
+        "lines_hash":     lines_hash,
         "reversal_lines": lines,
+        "master_levels":  master_levels,
     })
 
 # ─────────────────────────────────────────────
@@ -1850,9 +2427,12 @@ def fetch_candle_data(instrument_key: str, unit: str, interval: str, to_date: st
     }
 
     try:
-        response = requests.get(url, headers=headers, timeout=10)
+        response = requests.get(url, headers=headers, timeout=(3.0, 6.0))
         if response.status_code == 200:
             return {"success": True, "data": response.json()}
+        elif response.status_code == 404:
+            # 🟢 FIX: 404 means no completed candles generated yet for this intraday range (e.g. before 09:16 AM)
+            return {"success": True, "data": {"data": {"candles": []}}}
         else:
             return {"success": False, "error": f"API Error {response.status_code}: {response.text}"}
     except requests.exceptions.RequestException as e:
@@ -1881,6 +2461,141 @@ def parse_candles(api_response: dict):
         })
     candles.reverse()
     return candles
+
+
+def _parse_before_dt(before_raw, ist_tz):
+    """Parse a `before` query param (Unix sec/ms or ISO string) into an IST-aware datetime."""
+    if before_raw is None:
+        return None
+    raw = str(before_raw).strip()
+    if not raw:
+        return None
+    try:
+        ts = float(raw)
+        if ts <= 0 or math.isnan(ts) or math.isinf(ts):
+            return None
+        if ts > 1e11:
+            ts /= 1000.0
+        return datetime.fromtimestamp(ts, tz=ist_tz)
+    except (ValueError, TypeError, OverflowError, OSError):
+        pass
+
+    try:
+        iso_str = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+        dt = datetime.fromisoformat(iso_str)
+        if dt.tzinfo is None:
+            return ist_tz.localize(dt)
+        return dt.astimezone(ist_tz)
+    except ValueError:
+        return None
+
+
+def _parse_candle_dt(time_val, ist_tz):
+    """Parse a candle `time` value into an IST-aware datetime."""
+    if not time_val:
+        return None
+    if isinstance(time_val, (int, float)):
+        ts = float(time_val)
+        if ts > 1e11:
+            ts /= 1000.0
+        return datetime.fromtimestamp(ts, tz=ist_tz)
+    s = str(time_val).strip()
+    if not s:
+        return None
+    try:
+        iso_str = s[:-1] + "+00:00" if s.endswith("Z") else s
+        dt = datetime.fromisoformat(iso_str)
+        if dt.tzinfo is None:
+            return ist_tz.localize(dt)
+        return dt.astimezone(ist_tz)
+    except ValueError:
+        return None
+
+
+def _fetch_candles_before(instrument_key: str, unit: str, interval: str, before_dt: datetime, ist_tz, cache_prefix: str):
+    """
+    Fetch older candles strictly before `before_dt` for backward infinite scroll.
+    Combines earlier intraday candles (if applicable) and historical date chunks.
+    """
+    now_ist = datetime.now(ist_tz)
+    today_dt = now_ist.date()
+    today_str = today_dt.isoformat()
+
+    collected = []
+    source = "upstox"
+    last_error = None
+
+    if before_dt.date() >= today_dt and before_dt.time() > dt_time(9, 15) and now_ist.time() >= dt_time(9, 16):
+        res_intra = fetch_candle_data(instrument_key, unit, interval, today_str, today_str)
+        if res_intra.get("success"):
+            for c in parse_candles(res_intra.get("data", {})):
+                c_dt = _parse_candle_dt(c.get("time"), ist_tz)
+                if c_dt and c_dt < before_dt:
+                    collected.append((c_dt, c))
+        else:
+            last_error = res_intra.get("error")
+
+    if len(collected) < 20:
+        if before_dt.date() >= today_dt:
+            cursor_to = today_dt - timedelta(days=1)
+        elif before_dt.time() <= dt_time(9, 15):
+            cursor_to = before_dt.date() - timedelta(days=1)
+        else:
+            cursor_to = before_dt.date()
+
+        if cursor_to >= today_dt:
+            cursor_to = today_dt - timedelta(days=1)
+
+        is_minutes = (unit == "minutes")
+        chunk_spans = (4, 14) if (is_minutes and str(interval) == "1") else ((7, 14) if is_minutes else (90, 180))
+
+        for span_days in chunk_spans:
+            chunk_from = cursor_to - timedelta(days=span_days - 1)
+            from_str = chunk_from.isoformat()
+            to_str = cursor_to.isoformat()
+            chunk_cache_key = f"{cache_prefix}_{unit}_{interval}_{from_str}_{to_str}"
+
+            chunk_candles = cache.get(chunk_cache_key)
+            if chunk_candles is not None:
+                source = "upstox_cache"
+            else:
+                res_hist = fetch_candle_data(instrument_key, unit, interval, to_str, from_str)
+                if not res_hist.get("success"):
+                    last_error = res_hist.get("error")
+                    break
+                chunk_candles = parse_candles(res_hist.get("data", {}))
+                if chunk_candles:
+                    cache.set(chunk_cache_key, chunk_candles, timeout=86400)
+
+            added_in_chunk = 0
+            for c in chunk_candles:
+                c_dt = _parse_candle_dt(c.get("time"), ist_tz)
+                if c_dt and c_dt < before_dt:
+                    collected.append((c_dt, c))
+                    added_in_chunk += 1
+
+            if added_in_chunk > 0:
+                break
+            cursor_to = chunk_from - timedelta(days=1)
+
+    if not collected and last_error:
+        return {"success": False, "error": last_error, "candles": [], "has_more": False, "source": "error"}
+
+    collected.sort(key=lambda item: item[0])
+    deduped = []
+    seen_times = set()
+    for c_dt, c in collected:
+        ts_key = int(c_dt.timestamp())
+        if ts_key not in seen_times:
+            seen_times.add(ts_key)
+            deduped.append(c)
+
+    return {
+        "success": True,
+        "candles": deduped,
+        "has_more": len(deduped) > 0,
+        "source": source,
+    }
 
 # ─────────────────────────────────────────────
 # View 1: Chart Page (HTML render)
@@ -1912,17 +2627,96 @@ def chart_view(request):
 # View 2: AJAX JSON API endpoint
 # ─────────────────────────────────────────────
 def candle_api(request):
-    today_str = date.today().isoformat()
+    IST_tz    = pytz.timezone('Asia/Kolkata')
+    now_ist   = datetime.now(IST_tz)
+    today_str = now_ist.date().isoformat()
 
     symbol    = request.GET.get("symbol",    "").strip().upper()
     unit      = request.GET.get("unit",      "minutes")
     interval  = request.GET.get("interval",  "5")
     from_date = request.GET.get("from_date", today_str)
     to_date   = request.GET.get("to_date",   today_str)
+    before_raw = request.GET.get("before", "").strip()
     show_reversal = request.GET.get("reversal", "1") != "0"
 
     if not symbol:
         return JsonResponse({"error": "symbol parameter जरूरी है।"}, status=400)
+
+    instrument_key = get_instrument_key(symbol)
+    if not instrument_key:
+        return JsonResponse({"error": f"'{symbol}' symbol DB में नहीं मिला।"}, status=404)
+
+    if before_raw:
+        before_dt = _parse_before_dt(before_raw, IST_tz)
+        if not before_dt:
+            return JsonResponse({"error": "Invalid before timestamp"}, status=400)
+        res = _fetch_candles_before(
+            instrument_key=instrument_key,
+            unit=unit,
+            interval=interval,
+            before_dt=before_dt,
+            ist_tz=IST_tz,
+            cache_prefix=f"upstox_chart_{symbol}",
+        )
+        if not res.get("success"):
+            return JsonResponse({
+                "error": res.get("error", "Upstox API se candle data prapt nahi hua."),
+                "candles": [],
+                "count": 0,
+                "has_more": False,
+                "can_retry": True,
+                "symbol": symbol,
+            }, status=400)
+        candles = res["candles"]
+        return JsonResponse(sanitize_json_data({
+            "status": "ok",
+            "source": res.get("source", "upstox"),
+            "symbol": symbol,
+            "instrument_key": instrument_key,
+            "interval": interval,
+            "unit": unit,
+            "before": before_raw,
+            "count": len(candles),
+            "candles": candles,
+            "has_more": res.get("has_more", False),
+        }))
+
+    # 🟢 Latest Live Spot Price प्राप्त करें (Cache या OptionChain से)
+    live_spot = cache.get(f'live_nifty_spot_{symbol}')
+    if not live_spot:
+        try:
+            sp = OptionChain.objects.filter(Symbol=symbol).order_by('-Time').values_list('Spot_Price', flat=True).first()
+            if sp is not None:
+                live_spot = float(sp)
+        except Exception:
+            live_spot = None
+
+    is_today = (from_date == today_str)
+
+    # 🟢 PRE-MARKET & OPENING GUARD (09:00 - 09:16 AM IST):
+    # Upstox API के पास 09:16:00 से पहले आज की पहली intraday कैंडल नहीं होती।
+    # इसलिए 09:16 से पहले Upstox पर अनपेक्षित रिक्वेस्ट न भेजें, सीधे खाली कैंडल्स + लाइव स्पॉट भेजें।
+    if is_today and now_ist.time() < dt_time(9, 16):
+        reversal_lines = get_reversal_lines(symbol, from_date, to_date) if show_reversal else []
+        master_levels  = get_master_levels(symbol, from_date, use_cache=True) if show_reversal else {}
+        response_data = {
+            "symbol":         symbol,
+            "instrument_key": instrument_key,
+            "interval":       interval,
+            "unit":           unit,
+            "from_date":      from_date,
+            "to_date":        to_date,
+            "count":          0,
+            "candles":        [],
+            "reversal_lines": reversal_lines,
+            "master_levels":  master_levels,
+            "spot_price":     live_spot,
+            "pre_market":     now_ist.time() < dt_time(9, 15),
+            "market_opening": now_ist.time() >= dt_time(9, 15) and now_ist.time() < dt_time(9, 16),
+            "first_candle_time": "09:16:00",
+            "message":        "Pre-market / Market opening. First candle available at 09:16 AM."
+        }
+        return JsonResponse(sanitize_json_data(response_data))
 
     cache_key = f"upstox_chart_{symbol}_{unit}_{interval}_{from_date}_{to_date}"
 
@@ -1931,23 +2725,32 @@ def candle_api(request):
         cached_data = dict(cached_data)
         if show_reversal:
             cached_data["reversal_lines"] = get_reversal_lines(symbol, from_date, to_date)
+            cached_data["master_levels"]  = get_master_levels(symbol, from_date, use_cache=True)
         else:
             cached_data["reversal_lines"] = []  # reversal=0 → खाली lines
+            cached_data["master_levels"]  = {}
+        cached_data["spot_price"] = live_spot
         print(f"⚡ FAST CHART: {symbol} ({interval}m) served from CACHE 🚀")
         return JsonResponse(cached_data)
 
     print(f"🔴 MISS: {symbol} ({interval}m) Fetching from UPSTOX 🌐")
 
-    instrument_key = get_instrument_key(symbol)
-    if not instrument_key:
-        return JsonResponse({"error": f"'{symbol}' symbol DB में नहीं मिला।"}, status=404)
-
     result = fetch_candle_data(instrument_key, unit, interval, to_date, from_date)
-    if not result["success"]:
-        return JsonResponse({"error": result["error"]}, status=400)
+    if not result.get("success"):
+        err_msg = result.get("error", "Upstox API se candle data prapt nahi hua.")
+        print(f"⚠️ UPSTOX API ERROR [{symbol}]: {err_msg} - Database hit bypassed.")
+        return JsonResponse({
+            "error": err_msg,
+            "candles": [],
+            "count": 0,
+            "can_retry": True,
+            "symbol": symbol,
+            "spot_price": live_spot,
+        }, status=400)
 
-    candles = parse_candles(result["data"])
+    candles = parse_candles(result.get("data", []))
     reversal_lines = get_reversal_lines(symbol, from_date, to_date) if show_reversal else []
+    master_levels  = get_master_levels(symbol, from_date, use_cache=True) if show_reversal else {}
 
     response_data = {
         "symbol":         symbol,
@@ -1959,12 +2762,14 @@ def candle_api(request):
         "count":          len(candles),
         "candles":        candles,
         "reversal_lines": reversal_lines,
+        "master_levels":  master_levels,
+        "spot_price":     live_spot,
     }
 
     # 🟢 BACKEND FIX: JSON में भेजने से पहले Infinity को साफ़ करें
     response_data = sanitize_json_data(response_data)
 
-    candles_only = {k: v for k, v in response_data.items() if k != "reversal_lines"}
+    candles_only = {k: v for k, v in response_data.items() if k not in ("reversal_lines", "master_levels")}
 
     # ✅ FIX: Empty candles को cache मत करो
     if len(candles) == 0:
@@ -1997,6 +2802,461 @@ def candle_api(request):
         print(f"✅ CACHED: {symbol} ({interval}m) Historical for 24h.")
 
     return JsonResponse(response_data)
+
+
+# ─────────────────────────────────────────────
+# View 2B: Option Contract Candle API (Upstox API + DB Fallback)
+# ─────────────────────────────────────────────
+def option_candle_api(request):
+    """
+    Upstox API से Option Contract (CE / PE) का 1-minute या 5-minute Intraday Candlestick डेटा लाता है।
+    अगर Upstox API से नहीं मिलता तो OptionChain DB से fallback करता है।
+    """
+    today_dt = date.today()
+    today_str = today_dt.isoformat()
+    symbol = request.GET.get("symbol", "NIFTY").strip().upper()
+    strike = request.GET.get("strike", "").strip()
+    opt_type = request.GET.get("opt_type", "PE").strip().upper()
+    unit = request.GET.get("unit", "minutes")
+    interval = request.GET.get("interval", "1")
+    expiry = request.GET.get("expiry")
+    from_date = request.GET.get("from_date", today_str)
+    to_date = request.GET.get("to_date", today_str)
+    before_raw = request.GET.get("before", "").strip()
+
+    if not strike:
+        return JsonResponse({"error": "strike parameter required"}, status=400)
+
+    try:
+        strike_float = float(strike)
+        strike_key = str(strike_float)
+    except ValueError:
+        return JsonResponse({"error": "Invalid strike"}, status=400)
+
+    before_dt = None
+    if before_raw:
+        IST_tz = pytz.timezone('Asia/Kolkata')
+        before_dt = _parse_before_dt(before_raw, IST_tz)
+        if not before_dt:
+            return JsonResponse({"error": "Invalid before timestamp"}, status=400)
+
+    # 🚀 FAST CACHE CHECK: अगर कैंडल्स पहले से कैश में हैं तो तुरंत लौटाएं (0 DB Calls)
+    if not before_dt:
+        fast_cache_key = f"opt_candle_cache_{symbol}_{opt_type}_{strike_float}_{interval}_{expiry or from_date}"
+        fast_cached = cache.get(fast_cache_key)
+        if fast_cached:
+            if isinstance(fast_cached, dict) and "candles" in fast_cached:
+                cached_source = fast_cached.get("source", "db_fallback")
+                cached_candles = fast_cached.get("candles", [])
+            else:
+                cached_source = "upstox_cache"
+                cached_candles = fast_cached
+            return JsonResponse({
+                "status": "ok",
+                "source": cached_source,
+                "symbol": symbol,
+                "strike": strike_float,
+                "opt_type": opt_type,
+                "candles": cached_candles,
+                "count": len(cached_candles)
+            })
+
+    # 1. InstrumentStore से option instrument_key ढूंढना
+    instrument_key = None
+    try:
+        inst = InstrumentStore.objects.filter(symbol__iexact=symbol).first()
+        if inst and inst.option_keys:
+            # Candidate expiries की प्राथमिकता सूची तैयार करें (Active / Future Expiry पहले)
+            candidate_expiries = []
+            if expiry:
+                exp_clean = str(expiry).strip()
+                if exp_clean in inst.option_keys:
+                    candidate_expiries.append(exp_clean)
+                else:
+                    exp_with_yr = f"{exp_clean}-{today_dt.year}" if "-" in exp_clean and len(exp_clean.split("-")) == 2 else exp_clean
+                    for fmt in ("%d-%b-%Y", "%Y-%m-%d", "%d-%b"):
+                        try:
+                            dt = datetime.strptime(exp_with_yr, fmt)
+                            fmt_iso = dt.strftime("%Y-%m-%d")
+                            if fmt_iso in inst.option_keys:
+                                candidate_expiries.append(fmt_iso)
+                                break
+                        except Exception:
+                            pass
+
+            # OptionChain से वर्तमान सक्रिय expiry
+            active_exp = OptionChain.objects.filter(Symbol=symbol).order_by('-Time').values_list('Expiry_Date', flat=True).first()
+            if active_exp:
+                candidate_expiries.append(str(active_exp))
+
+            # आज या भविष्य की expiries
+            candidate_expiries.extend([e for e in sorted(inst.option_keys.keys()) if str(e) >= today_str])
+            # हाल की पिछली expiries (reverse sorted)
+            candidate_expiries.extend(sorted(inst.option_keys.keys(), reverse=True))
+
+            # Strike key के सभी संभावित प्रारूप (उदा. '25250.0', '25250', '25250.00')
+            candidate_strikes = [
+                str(strike_float),
+                f"{strike_float:.1f}",
+                str(int(strike_float)) if strike_float.is_integer() else str(strike_float),
+                f"{strike_float:.2f}",
+            ]
+
+            # Duplicates हटाएं और खोजें
+            seen_exp = set()
+            for exp_k in candidate_expiries:
+                if exp_k in seen_exp:
+                    continue
+                seen_exp.add(exp_k)
+                exp_data = inst.option_keys.get(exp_k, {})
+                for s_k in candidate_strikes:
+                    if s_k in exp_data:
+                        instrument_key = exp_data[s_k].get(opt_type)
+                        if instrument_key:
+                            break
+                if instrument_key:
+                    break
+    except Exception as e:
+        print(f"Error finding option instrument key: {e}")
+
+    # 2. अगर समय 09:16 के बाद है तो Upstox API से fetch करना
+    IST_tz = pytz.timezone('Asia/Kolkata')
+    now_ist = datetime.now(IST_tz)
+    is_today = (from_date == today_str)
+    is_before_916 = (not before_dt) and is_today and (now_ist.time() < dt_time(9, 16))
+
+    # 🟢 PRE-MARKET GUARD (09:00 - 09:16 AM IST):
+    # Upstox API के पास 09:16:00 से पहले आज की पहली intraday कैंडल नहीं होती।
+    # स्पॉट चार्ट (candle_api) की तरह यहाँ भी 09:16 से पहले खाली कैंडल्स + pre_market स्टेटस भेजें ताकि पिछले दिन का DB डेटा लोड न हो
+    if is_before_916:
+        is_pre = (now_ist.time() < dt_time(9, 15))
+        return JsonResponse({
+            "status": "ok",
+            "source": "pre_market" if is_pre else "market_opening",
+            "symbol": symbol,
+            "strike": strike_float,
+            "opt_type": opt_type,
+            "instrument_key": instrument_key,
+            "candles": [],
+            "count": 0,
+            "pre_market": is_pre,
+            "market_opening": not is_pre,
+            "first_candle_time": "09:16:00",
+            "message": "Pre-market. Market opens at 09:15 AM." if is_pre else "Market open. Building 1st live candle from cache ticks..."
+        })
+
+    if not instrument_key:
+        return JsonResponse({
+            "status": "error",
+            "error": f"Instrument key not found for {symbol} {strike_float} {opt_type}",
+            "candles": [],
+            "count": 0,
+            "can_retry": False
+        }, status=404)
+
+    if before_dt:
+        res = _fetch_candles_before(
+            instrument_key=instrument_key,
+            unit=unit,
+            interval=interval,
+            before_dt=before_dt,
+            ist_tz=IST_tz,
+            cache_prefix=f"upstox_opt_candle_{instrument_key}",
+        )
+        if not res.get("success"):
+            return JsonResponse({
+                "status": "error",
+                "error": res.get("error", "Upstox API option candle fetch failed"),
+                "candles": [],
+                "count": 0,
+                "has_more": False,
+                "can_retry": True,
+            }, status=400)
+        candles = res["candles"]
+        return JsonResponse(sanitize_json_data({
+            "status": "ok",
+            "source": res.get("source", "upstox"),
+            "symbol": symbol,
+            "strike": strike_float,
+            "opt_type": opt_type,
+            "instrument_key": instrument_key,
+            "before": before_raw,
+            "candles": candles,
+            "count": len(candles),
+            "has_more": res.get("has_more", False),
+        }))
+
+    cache_key = f"upstox_opt_candle_{instrument_key}_{unit}_{interval}_{from_date}_{to_date}"
+    cached = cache.get(cache_key)
+    if cached:
+        return JsonResponse({
+            "status": "ok",
+            "source": "upstox_cache",
+            "symbol": symbol,
+            "strike": strike_float,
+            "opt_type": opt_type,
+            "instrument_key": instrument_key,
+            "candles": cached,
+            "count": len(cached)
+        })
+
+    upstox_res = fetch_candle_data(instrument_key, unit, interval, to_date, from_date)
+    if upstox_res.get("success"):
+        candles = parse_candles(upstox_res.get("data", []))
+        if candles:
+            cache.set(cache_key, candles, timeout=45)
+            cache.set(fast_cache_key, {"source": "upstox_cache", "candles": candles}, timeout=45)
+        return JsonResponse({
+            "status": "ok",
+            "source": "upstox",
+            "symbol": symbol,
+            "strike": strike_float,
+            "opt_type": opt_type,
+            "instrument_key": instrument_key,
+            "candles": candles,
+            "count": len(candles)
+        })
+    else:
+        err_msg = upstox_res.get("error", "Upstox API option candle fetch failed")
+        print(f"⚠️ UPSTOX OPTION CANDLE ERROR [{symbol} {strike_float} {opt_type}]: {err_msg} - DB hit bypassed.")
+        return JsonResponse({
+            "status": "error",
+            "error": err_msg,
+            "candles": [],
+            "count": 0,
+            "can_retry": True
+        }, status=400)
+
+
+def get_market_view_sr(symbol):
+    """
+    Returns exact (r_strike, res_status, s_strike, sup_status) matching option_chain_dashboard (dashboard.html)
+    """
+    from .models import market_view
+    from django.core.cache import cache
+    from datetime import date
+    import datetime as dt_mod
+
+    today_date = date.today()
+    sym_upper = symbol.upper()
+    mv_data = cache.get(f'market_view_{sym_upper}')
+    if not mv_data:
+        mv_data = cache.get(f'prev_market_view_entry_{sym_upper}')
+
+    if not mv_data:
+        start_ms = int(dt_mod.datetime.combine(today_date, dt_mod.time.min).timestamp() * 1000)
+        end_ms = int(dt_mod.datetime.combine(today_date, dt_mod.time.max).timestamp() * 1000)
+
+        mv_obj = (
+            market_view.objects
+            .filter(underlyingAsset=sym_upper, ltt_index__range=(start_ms, end_ms))
+            .order_by('-ltt_index')
+            .first()
+        )
+        if not mv_obj:
+            mv_obj = market_view.objects.filter(underlyingAsset=sym_upper).order_by('-ltt_index').first()
+        if not mv_obj:
+            mv_obj = market_view.objects.order_by('-ltt_index').first()
+
+        if mv_obj:
+            mv_data = {
+                'resistance_strike': mv_obj.resistance_strike,
+                'resistance_status': mv_obj.resistance_status,
+                'resistance_status_strike': mv_obj.resistance_status_strike,
+                'support_strike': mv_obj.support_strike,
+                'support_status': mv_obj.support_status,
+                'support_status_strike': mv_obj.support_status_strike,
+                'resistance_shifting_status': mv_obj.resistance_shifting_status,
+                'support_shifting_status': mv_obj.support_shifting_status,
+                'resistance_is_shifted': getattr(mv_obj, 'resistance_is_shifted', False),
+                'support_is_shifted': getattr(mv_obj, 'support_is_shifted', False),
+            }
+
+    if mv_data:
+        r_strike = float(mv_data.get('resistance_strike') or 0)
+        s_strike = float(mv_data.get('support_strike') or 0)
+        r_status = str(mv_data.get('resistance_status') or 'STRONG')
+        s_status = str(mv_data.get('support_status') or 'STRONG')
+        r_target = float(mv_data.get('resistance_status_strike') or 0)
+        s_target = float(mv_data.get('support_status_strike') or 0)
+
+        r_pct = float(mv_data.get('resistance_percent') or 0.0)
+        s_pct = float(mv_data.get('support_percent') or 0.0)
+        if r_pct <= 0 and r_status in ['WTB', 'WTT']:
+            r_pct = get_weakness_percentage(symbol, r_strike, r_target, 'CE')
+        if s_pct <= 0 and s_status in ['WTB', 'WTT']:
+            s_pct = get_weakness_percentage(symbol, s_strike, s_target, 'PE')
+
+        is_r_shifted = bool(mv_data.get('resistance_is_shifted'))
+        is_s_shifted = bool(mv_data.get('support_is_shifted'))
+        if not is_r_shifted:
+            r_shift_text = str(mv_data.get('resistance_shifting_status') or '')
+            if "SHIFTED" in r_shift_text.upper():
+                is_r_shifted = True
+        if not is_s_shifted:
+            s_shift_text = str(mv_data.get('support_shifting_status') or '')
+            if "SHIFTED" in s_shift_text.upper():
+                is_s_shifted = True
+
+        res_status = format_market_sr_status(r_status, r_strike, r_target, r_pct, is_r_shifted)
+        sup_status = format_market_sr_status(s_status, s_strike, s_target, s_pct, is_s_shifted)
+
+        return (r_strike, res_status, s_strike, sup_status)
+
+    return (0, 'Waiting...', 0, 'Waiting...')
+
+# ─────────────────────────────────────────────
+_IN_MEMORY_LTP_CACHE = {}
+
+# View 2C: Fast Option LTP from Memory/Redis Cache & Fast Indexed Fallback
+# ─────────────────────────────────────────────
+def fast_option_ltp_api(request):
+    """
+    सीधे मेमोरी / Redis Cache (live_nifty_data_{symbol}) या इंडेक्स्ड DB से CE और PE का लाइव LTP उठाता है।
+    Real-time instant read (<20ms)!
+    """
+    import time
+    symbol = request.GET.get('symbol', 'NIFTY').strip().upper()
+    expiry = request.GET.get('expiry', '').strip()
+    try:
+        ce_strike = round(float(request.GET.get('ce_strike', 0)))
+    except (ValueError, TypeError):
+        ce_strike = 0
+    try:
+        pe_strike = round(float(request.GET.get('pe_strike', 0)))
+    except (ValueError, TypeError):
+        pe_strike = 0
+
+    now_t = time.time()
+    cache_k = (symbol, ce_strike, pe_strike, expiry)
+    if cache_k in _IN_MEMORY_LTP_CACHE:
+        c_time, c_data = _IN_MEMORY_LTP_CACHE[cache_k]
+        throttle_window = 0.8 if c_data.get("source") == "cache" else 2.5
+        if now_t - c_time < throttle_window:
+            return JsonResponse(c_data)
+
+    ce_ltp = 0.0
+    pe_ltp = 0.0
+    spot = 0.0
+    data_source = "none"
+
+    # 1. 🚀 सीधे Redis / Memory Cache से पढ़ें (0ms Ultra-Fast)
+    try:
+        live_data = caches['default'].get(f'live_nifty_data_{symbol}')
+        spot = caches['default'].get(f'live_nifty_spot_{symbol}')
+        if live_data:
+            data_source = "cache"
+            for r in live_data:
+                try:
+                    sp = round(float(r.get('Strike_Price', 0)))
+                except (ValueError, TypeError):
+                    continue
+                if sp == ce_strike:
+                    ce_ltp = float(r.get('CE_LTP') or 0)
+                if sp == pe_strike:
+                    pe_ltp = float(r.get('PE_LTP') or 0)
+                if (ce_strike <= 0 or ce_ltp > 0) and (pe_strike <= 0 or pe_ltp > 0):
+                    break
+    except Exception:
+        pass
+
+    # 2. ⚡ Fast Bounded DB Lookup (केवल तभी जब कैश में यह स्ट्राइक न मिले)
+    # टाइम विंडो बाउंड ताकि फुल टेबल स्कैन कभी न हो और DB न अटके
+    if (ce_ltp <= 0 or pe_ltp <= 0) and (ce_strike > 0 or pe_strike > 0):
+        try:
+            now_dt = timezone.now()
+            # केवल हाल के 3 घंटों का डेटा देखें (ताकि फास्ट इंडेक्स यूज हो)
+            base_qs = OptionChain.objects.filter(
+                Symbol=symbol,
+                Time__gte=now_dt - timedelta(hours=3)
+            )
+
+            # अगर 3 घंटों में कोई रिकॉर्ड न मिले (उदा. मार्केट बंद / रात / वीकेंड), तो 2 दिन का फॉलबैक
+            if not base_qs.exists():
+                base_qs = OptionChain.objects.filter(
+                    Symbol=symbol,
+                    Time__gte=now_dt - timedelta(days=2)
+                )
+
+            if expiry:
+                for fmt in ("%Y-%m-%d", "%d-%b-%Y", "%d-%b"):
+                    try:
+                        d_str = expiry if fmt != "%d-%b" else f"{expiry}-{date.today().year}"
+                        dt = datetime.strptime(d_str, "%d-%b-%Y" if fmt == "%d-%b" else fmt).date()
+                        if base_qs.filter(Expiry_Date=dt).exists():
+                            base_qs = base_qs.filter(Expiry_Date=dt)
+                            break
+                    except Exception:
+                        pass
+
+            if ce_strike > 0 and ce_ltp <= 0:
+                rec_ce = (
+                    base_qs.filter(Strike_Price=ce_strike)
+                    .order_by('-Time')
+                    .values('CE_LTP', 'Spot_Price')
+                    .first()
+                )
+                if rec_ce:
+                    ce_ltp = float(rec_ce.get('CE_LTP') or 0)
+                    if not spot and rec_ce.get('Spot_Price'):
+                        spot = float(rec_ce.get('Spot_Price'))
+                    data_source = "db_fallback"
+
+            if pe_strike > 0 and pe_ltp <= 0:
+                rec_pe = (
+                    base_qs.filter(Strike_Price=pe_strike)
+                    .order_by('-Time')
+                    .values('PE_LTP', 'Spot_Price')
+                    .first()
+                )
+                if rec_pe:
+                    pe_ltp = float(rec_pe.get('PE_LTP') or 0)
+                    if not spot and rec_pe.get('Spot_Price'):
+                        spot = float(rec_pe.get('Spot_Price'))
+                    data_source = "db_fallback"
+        except Exception:
+            pass
+
+    # ATM और ±5 स्ट्राइक लिस्ट सीधे कैश / स्पॉट से
+    step = 100 if ('BANKNIFTY' in symbol or 'SENSEX' in symbol) else (25 if 'MIDCP' in symbol else 50)
+    atm_strike = int(round((spot or 0) / step) * step) if spot else 0
+    cached_strikes = []
+    if live_data:
+        try:
+            all_cached_s = sorted(list(set(
+                int(round(float(r.get('Strike_Price', 0))))
+                for r in live_data
+                if r.get('Strike_Price') and float(r.get('Strike_Price', 0)) > 0
+            )))
+            if all_cached_s and spot:
+                atm_i = min(range(len(all_cached_s)), key=lambda i: abs(all_cached_s[i] - spot))
+                cached_strikes = all_cached_s[max(0, atm_i - 5): min(len(all_cached_s), atm_i + 6)]
+        except Exception:
+            pass
+    if not cached_strikes and atm_strike:
+        cached_strikes = [int(atm_strike + (i * step)) for i in range(-5, 6)]
+
+    # Exact Support / Resistance matching dashboard.html
+    r_strike, r_status, s_strike, s_status = get_market_view_sr(symbol)
+
+    resp_data = {
+        "status": "ok",
+        "symbol": symbol,
+        "source": data_source,
+        "spot": spot or 0,
+        "atm_strike": atm_strike,
+        "strikes": cached_strikes,
+        "ce_strike": ce_strike,
+        "pe_strike": pe_strike,
+        "ce_ltp": round(ce_ltp, 2),
+        "pe_ltp": round(pe_ltp, 2),
+        "r_strike": int(r_strike) if r_strike else 0,
+        "r_status": r_status,
+        "s_strike": int(s_strike) if s_strike else 0,
+        "s_status": s_status,
+    }
+    _IN_MEMORY_LTP_CACHE[cache_k] = (now_t, resp_data)
+    return JsonResponse(resp_data)
 
 
 
@@ -2047,6 +3307,173 @@ def dashboard_chart_view(request):
         "to_date":        to_date,
     }
     return render(request, "mystock/dashboard_chart.html", context)
+
+
+@login_required
+@xframe_options_exempt
+def synced_chart_view(request):
+    """
+    3-Way Synchronized Chart:
+    - Main Spot / Index Chart (Candlesticks, S/R, Reversals, Countdown)
+    - CE Option Live Candlestick Chart (Strike dropdown, SL/Tgt/Est lines)
+    - PE Option Live Candlestick Chart (Strike dropdown, SL/Tgt/Est lines)
+    Time, Zoom, Pan, Crosshair & Interval are fully synchronized.
+    """
+    today = date.today()
+    today_str = today.isoformat()
+    symbol    = request.GET.get("symbol", "NIFTY").strip().upper()
+    unit      = request.GET.get("unit", "minutes")
+    interval  = request.GET.get("interval", "5")
+    layout_req = request.GET.get("layout", "columns").strip().lower()
+    if layout_req in ["split", "16:9"]:
+        layout = "split"
+    else:
+        layout = "columns"
+
+    req_from  = request.GET.get("from_date")
+    req_to    = request.GET.get("to_date")
+    from_date = req_from if req_from else today_str
+    to_date   = req_to if req_to else today_str
+
+    # 1. Latest Spot Price to calculate accurate ATM strike
+    live_spot = cache.get(f'live_nifty_spot_{symbol}')
+    if not live_spot:
+        try:
+            sp = OptionChain.objects.filter(Symbol=symbol).order_by('-Time').values_list('Spot_Price', flat=True).first()
+            if sp is not None:
+                live_spot = float(sp)
+        except Exception:
+            live_spot = None
+
+    if not live_spot:
+        if 'BANKNIFTY' in symbol:
+            live_spot = 54000.0
+        elif 'SENSEX' in symbol:
+            live_spot = 80000.0
+        elif 'FINNIFTY' in symbol:
+            live_spot = 24700.0
+        elif 'MIDCP' in symbol:
+            live_spot = 13500.0
+        else:
+            live_spot = 25400.0
+
+    # 2. Strike Step & ATM
+    if 'MIDCP' in symbol:
+        step = 25
+    elif 'BANKNIFTY' in symbol or 'SENSEX' in symbol:
+        step = 100
+    else:
+        step = 50
+
+    atm_strike = int(round(live_spot / step) * step)
+
+    # 3. Master Levels (R and S) from exact Dashboard logic
+    r_strike, r_status, s_strike, s_status = get_market_view_sr(symbol)
+
+    # 4. Resolve Strikes
+    strike_param = request.GET.get("strike", "").strip()
+    base_strike = float(strike_param) if strike_param else atm_strike
+    ce_strike   = float(request.GET.get("ce_strike", "").strip() or base_strike)
+    pe_strike   = float(request.GET.get("pe_strike", "").strip() or base_strike)
+
+    ce_rev_strike = float(request.GET.get("ce_rev_strike", "").strip() or (s_strike if s_strike > 0 else (ce_strike - step)))
+    pe_rev_strike = float(request.GET.get("pe_rev_strike", "").strip() or (r_strike if r_strike > 0 else (pe_strike + step)))
+
+    # 5. Expiries list (from InstrumentStore and OptionChain)
+    expiries = []
+    inst = None
+    try:
+        inst = InstrumentStore.objects.filter(symbol__iexact=symbol).first()
+        if inst and inst.option_keys:
+            all_exp = sorted(list(inst.option_keys.keys()))
+            fut_exp = [e for e in all_exp if e >= today_str]
+            past_exp = [e for e in all_exp if e < today_str]
+            expiries = fut_exp if fut_exp else list(reversed(past_exp[-10:]))
+        if not expiries:
+            exp_objs = (
+                OptionChain.objects.filter(Symbol=symbol)
+                .order_by('-Expiry_Date')
+                .values_list('Expiry_Date', flat=True)
+                .distinct()[:15]
+            )
+            expiries = [e.strftime('%Y-%m-%d') if hasattr(e, 'strftime') else str(e) for e in exp_objs if e]
+    except Exception as ex:
+        print("Expiries query error:", ex)
+
+    req_expiry = request.GET.get("expiry", "").strip()
+    expiry = None
+    if req_expiry:
+        for fmt in ("%Y-%m-%d", "%d-%b-%Y", "%d-%b"):
+            try:
+                date_str = req_expiry
+                if fmt == "%d-%b":
+                    date_str = f"{req_expiry}-{today.year}"
+                    dt = datetime.strptime(date_str, "%d-%b-%Y")
+                else:
+                    dt = datetime.strptime(date_str, fmt)
+                iso_exp = dt.strftime("%Y-%m-%d")
+                if not expiries or iso_exp in expiries:
+                    expiry = iso_exp
+                    break
+            except Exception:
+                pass
+
+    if not expiry and expiries:
+        expiry = expiries[0]
+
+    # 🟢 5. स्ट्राइक लिस्ट: सीधे Cache (live_nifty_data_{symbol}) से ATM के 5 छोटी और 5 बड़ी स्ट्राइक लें (0 DB Load)
+    strikes_list = []
+    live_data = caches['default'].get(f'live_nifty_data_{symbol}')
+    if live_data:
+        try:
+            cached_strikes = sorted(list(set(
+                int(round(float(r.get('Strike_Price', 0))))
+                for r in live_data
+                if r.get('Strike_Price') and float(r.get('Strike_Price', 0)) > 0
+            )))
+            if cached_strikes:
+                atm_idx = min(range(len(cached_strikes)), key=lambda i: abs(cached_strikes[i] - live_spot))
+                start_i = max(0, atm_idx - 5)
+                end_i   = min(len(cached_strikes), atm_idx + 6)
+                strikes_list = cached_strikes[start_i:end_i]
+        except Exception:
+            pass
+
+    # अगर कैश में उपलब्ध न हो तो ATM के ±5 स्टेप्स (5 छोटी और 5 बड़ी स्ट्राइक) लें
+    if not strikes_list:
+        strikes_list = [int(atm_strike + (i * step)) for i in range(-5, 6)]
+
+    # सुनिश्चित करें कि URL में चयनित CE और PE स्ट्राइक लिस्ट में मौजूद रहें
+    if int(ce_strike) not in strikes_list:
+        strikes_list.append(int(ce_strike))
+    if int(pe_strike) not in strikes_list:
+        strikes_list.append(int(pe_strike))
+    strikes_list.sort()
+
+    context = {
+        "symbol":        symbol,
+        "unit":          unit,
+        "interval":      interval,
+        "strike":        int(base_strike),
+        "ce_strike":     int(ce_strike),
+        "pe_strike":     int(pe_strike),
+        "ce_rev_strike": int(ce_rev_strike),
+        "pe_rev_strike": int(pe_rev_strike),
+        "spot_price":    round(live_spot, 2),
+        "step":          step,
+        "expiry":        expiry,
+        "expiries":      expiries,
+        "strikes_list":  strikes_list,
+        "from_date":     from_date,
+        "to_date":       to_date,
+        "r_strike":      int(r_strike) if r_strike else 0,
+        "r_status":      r_status,
+        "s_strike":      int(s_strike) if s_strike else 0,
+        "s_status":      s_status,
+        "layout":        layout,
+    }
+    return render(request, "mystock/synced_chart.html", context)
+
 
 """
 views.py  — Resistance / Support Live Dashboard API
@@ -2658,6 +4085,27 @@ def live_trades_view(request):
     monika_user_name = (u.first_name.strip() if u.first_name and u.first_name.strip()
                         else u.username.strip() if u.is_authenticated else db_user_name)
 
+    master_levels = get_master_levels(symbol, today, use_cache=True) if symbol != 'ALL' else None
+    r_info = master_levels.get("R", {}) if master_levels else {}
+    s_info = master_levels.get("S", {}) if master_levels else {}
+    r_level = float(r_info.get("entry")) if r_info.get("entry") else None
+    s_level = float(s_info.get("entry")) if s_info.get("entry") else None
+    r_strike = r_info.get("strike")
+    s_strike = s_info.get("strike")
+    r_status = r_info.get("status")
+    s_status = s_info.get("status")
+    scenario_no = master_levels.get("scenario_no") if master_levels else None
+    final_view = master_levels.get("final_view") if master_levels else None
+
+    try:
+        spot_f = float(current_spot) if current_spot is not None else None
+    except (ValueError, TypeError):
+        spot_f = None
+
+    abs_dist_r = round(abs(spot_f - r_level), 2) if (spot_f is not None and r_level is not None) else None
+    abs_dist_s = round(abs(spot_f - s_level), 2) if (spot_f is not None and s_level is not None) else None
+    is_r_closer = (abs_dist_r < abs_dist_s) if (abs_dist_r is not None and abs_dist_s is not None) else False
+
     context = {
         'trades': trades,
         'symbol': symbol,
@@ -2667,13 +4115,19 @@ def live_trades_view(request):
         'losses': losses,
         'net_pnl': round(net_pnl, 2),
         'spot': current_spot,
-        'r_level': None,
-        's_level': None,
-        'abs_dist_r': None,
-        'abs_dist_s': None,
+        'r_level': r_level,
+        's_level': s_level,
+        'r_strike': r_strike,
+        's_strike': s_strike,
+        'r_status': r_status,
+        's_status': s_status,
+        'scenario_no': scenario_no,
+        'final_view': final_view,
+        'abs_dist_r': abs_dist_r,
+        'abs_dist_s': abs_dist_s,
         'dir_r': '',
         'dir_s': '',
-        'is_r_closer': False,
+        'is_r_closer': is_r_closer,
         'user_name': db_user_name,
         'monika_user_name': monika_user_name,
     }
@@ -2724,8 +4178,8 @@ def _dashboard_data_api_sync(request):
         ).only('Spot_Price', 'Time').order_by('-Time').first()
         current_spot = latest_oc.Spot_Price if latest_oc else None
 
-    # 4. MASTER LEVELS
-    master_levels = get_master_levels(symbol, selected_date)
+    # 4. MASTER LEVELS (Directly from Cache)
+    master_levels = get_master_levels(symbol, selected_date, use_cache=True)
     # STEP_MAP = {'NIFTY': 50, 'BANKNIFTY': 100, 'FINNIFTY': 50, 'MIDCPNIFTY': 25, 'SENSEX': 100}
     step = STEP_MAP.get(symbol, 50)
 
@@ -2747,6 +4201,12 @@ def _dashboard_data_api_sync(request):
         # 🟢 डिक्शनरी का उपयोग करें
         LOT_DEFAULTS = {'NIFTY': 65, 'BANKNIFTY': 30, 'FINNIFTY': 60, 'MIDCPNIFTY': 120}
         dynamic_lot_size = LOT_DEFAULTS.get(symbol, 65)  # अगर किसी वजह से DB में न मिले, तो डिफ़ॉल्ट 65 रखें
+
+    bot_settings = get_bot_settings()
+    target_pts    = float(bot_settings.default_target)
+    sl_pts        = float(bot_settings.default_sl)
+    target_buffer = float(bot_settings.target_buffer)
+    sl_buffer     = float(bot_settings.sl_buffer)
 
     for tr in trades_qs:
         current_pnl = float(tr.pnl) if tr.pnl else 0.0
@@ -2780,38 +4240,46 @@ def _dashboard_data_api_sync(request):
 
         if tr.result == 'OPEN':
             # 🟢 सिर्फ OPEN ट्रेड के लिए लाइव Cache/DB से डेटा निकालें
+            raw_target = None
+            raw_sl = None
             if entry_strike:
-                Buffer = 10
                 if tr.trade_type == 'PUT':
-                    trade_target = get_rev_val_for_dashboard(symbol, selected_date, entry_strike - step, 'CE')
-                    trade_target = trade_target + Buffer if trade_target else None
-                    trade_sl     = get_rev_val_for_dashboard(symbol, selected_date, entry_strike + step, 'CE')
-                    trade_sl = trade_sl - Buffer if trade_sl else None
+                    raw_target = get_rev_val_for_dashboard(symbol, selected_date, entry_strike - step, 'CE')
+                    raw_sl     = get_rev_val_for_dashboard(symbol, selected_date, entry_strike + step, 'CE')
                 else:
-                    trade_target = get_rev_val_for_dashboard(symbol, selected_date, entry_strike + step, 'PE')
-                    trade_target = trade_target - Buffer if trade_target else None
-                    trade_sl     = get_rev_val_for_dashboard(symbol, selected_date, entry_strike - step, 'PE')
-                    trade_sl = trade_sl + Buffer if trade_sl else None
+                    raw_target = get_rev_val_for_dashboard(symbol, selected_date, entry_strike + step, 'PE')
+                    raw_sl     = get_rev_val_for_dashboard(symbol, selected_date, entry_strike - step, 'PE')
                 
-                # Fallback: अगर लाइव वैल्यू न मिले
-                if trade_target is None:
-                    trade_target = master_levels[trade_side]["target"]
-                if trade_sl is None:
-                    trade_sl = master_levels[trade_side]["sl"]
+            # Fallback: अगर लाइव वैल्यू न मिले
+            if raw_target is None and master_levels:
+                raw_target = master_levels[trade_side]["target"]
+            if raw_sl is None and master_levels:
+                raw_sl = master_levels[trade_side]["sl"]
+
+            trade_target, trade_sl = compute_buffered_exit_levels(
+                tr.trade_type,
+                tr.entry_spot,
+                raw_target,
+                raw_sl,
+                target_pts,
+                sl_pts,
+                target_buffer,
+                sl_buffer,
+            )
         else:
             # 🔴 CLOSED ट्रेड के लिए: सीधे ट्रेड की एंट्री प्राइस से फिक्स (स्टैटिक) टारगेट/SL निकाल लें 
             if tr.trade_type == 'PUT':
-                trade_target = float(tr.entry_spot) - step
-                trade_sl     = float(tr.entry_spot) + step
+                trade_target = float(tr.entry_spot) - target_pts
+                trade_sl     = float(tr.entry_spot) + sl_pts
             else:
-                trade_target = float(tr.entry_spot) + step
-                trade_sl     = float(tr.entry_spot) - step
+                trade_target = float(tr.entry_spot) + target_pts
+                trade_sl     = float(tr.entry_spot) - sl_pts
 
         
         if trade_target is None:
-            trade_target = (float(tr.entry_spot) - step) if tr.trade_type == 'PUT' else (float(tr.entry_spot) + step)
+            trade_target = (float(tr.entry_spot) - target_pts) if tr.trade_type == 'PUT' else (float(tr.entry_spot) + target_pts)
         if trade_sl is None:
-            trade_sl = (float(tr.entry_spot) + step) if tr.trade_type == 'PUT' else (float(tr.entry_spot) - step)
+            trade_sl = (float(tr.entry_spot) + sl_pts) if tr.trade_type == 'PUT' else (float(tr.entry_spot) - sl_pts)
 
         trades_list.append({
             'type': tr.trade_type,
@@ -2827,6 +4295,7 @@ def _dashboard_data_api_sync(request):
             'target': round(trade_target, 2),
             'sl': round(trade_sl, 2),
             'entry_strike': tr.entry_strike,
+            'scenario_no': tr.scenario_no,  # 👈 Case Number — SL analysis के लिए
         })
 
     # 6. Bot Status
@@ -2838,6 +4307,14 @@ def _dashboard_data_api_sync(request):
         bot_active = False
 
     
+    r_info = master_levels.get("R", {}) if master_levels else {}
+    s_info = master_levels.get("S", {}) if master_levels else {}
+
+    r_tgt_raw = r_info.get("target")
+    r_sl_raw  = r_info.get("sl")
+    s_tgt_raw = s_info.get("target")
+    s_sl_raw  = s_info.get("sl")
+
     # 🚀 7. रिस्पॉन्स डेटा
     response_data = {
         'server_time': localtime(timezone.now()).strftime('%H:%M:%S'),
@@ -2846,12 +4323,18 @@ def _dashboard_data_api_sync(request):
         'total_pnl_rupees': round(total_pnl_rupees, 2),
         'triggers': {
             'spot': current_spot,
-            'r_trigger': master_levels["R"]["entry"],
-            'r_strike': master_levels["R"]["strike"],
-            'r_status': master_levels["R"]["status"] or '—',
-            's_trigger': master_levels["S"]["entry"],
-            's_strike': master_levels["S"]["strike"],
-            's_status': master_levels["S"]["status"] or '—',
+            'r_trigger': r_info.get("entry"),
+            'r_strike': r_info.get("strike", 0),
+            'r_status': r_info.get("status") or '—',
+            'r_target': round(float(r_tgt_raw) + target_buffer, 2) if r_tgt_raw else None,
+            'r_sl': round(float(r_sl_raw) + sl_buffer, 2) if r_sl_raw else None,
+            's_trigger': s_info.get("entry"),
+            's_strike': s_info.get("strike", 0),
+            's_status': s_info.get("status") or '—',
+            's_target': round(float(s_tgt_raw) - target_buffer, 2) if s_tgt_raw else None,
+            's_sl': round(float(s_sl_raw) - sl_buffer, 2) if s_sl_raw else None,
+            'scenario_no': master_levels.get("scenario_no") if master_levels else None,
+            'final_view': master_levels.get("final_view") if master_levels else None,
             'data_time': latest_oc.Time.isoformat() if latest_oc else localtime(timezone.now()).isoformat(),
         },
         'trades': trades_list,
@@ -3288,67 +4771,111 @@ def db_size_api(request):
 # पुराने ट्रेड्स और डैशबोर्ड के लिए व्यू
 @login_required
 def trade_dashboard(request):
+    from django.db.models import Sum, Count, Q
     today = timezone.now().date()
 
     start_date_str = request.GET.get('start_date')
     end_date_str   = request.GET.get('end_date')
-    symbol_filter  = request.GET.get('symbol')
+    symbol_filter  = request.GET.get('symbol', 'ALL')
+    result_filter  = request.GET.get('result', 'ALL')
+    type_filter    = request.GET.get('type', 'ALL')
+    case_filter    = request.GET.get('case', 'ALL')
+    sort_by        = request.GET.get('sort', 'time_desc').strip().lower()
+    preset         = request.GET.get('preset', '').strip().lower()
 
-    if start_date_str:
-        start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date()
-    else:
+    # Base queryset
+    trades = PaperTrade.objects.exclude(result="SKIPPED")
+
+    # 1. Date Range Handling (with presets)
+    start_date = None
+    end_date   = None
+
+    if preset == 'today':
         start_date = today
-
-    if end_date_str:
-        end_date = datetime.strptime(end_date_str, '%Y-%m-%d').date()
+        end_date   = today
+    elif preset == 'yesterday':
+        start_date = today - timedelta(days=1)
+        end_date   = today - timedelta(days=1)
+    elif preset == 'week':
+        start_date = today - timedelta(days=7)
+        end_date   = today
+    elif preset == 'month':
+        start_date = today - timedelta(days=30)
+        end_date   = today
+    elif preset == 'oct14':
+        start_date = datetime(2026, 10, 14).date()
+        end_date   = today
+    elif preset == 'all':
+        start_date = None
+        end_date   = None
     else:
-        end_date = today
+        has_date_param = ('start_date' in request.GET) or ('end_date' in request.GET)
+        if has_date_param:
+            if start_date_str:
+                try:
+                    start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date()
+                except ValueError:
+                    start_date = None
+            if end_date_str:
+                try:
+                    end_date = datetime.strptime(end_date_str, '%Y-%m-%d').date()
+                except ValueError:
+                    end_date = None
+        else:
+            # First visit default: today
+            start_date = today
+            end_date   = today
 
-    # SKIPPED हटाओ, date range filter करो
-    trades = PaperTrade.objects.exclude(result="SKIPPED").filter(
-        trade_date__range=[start_date, end_date]
-    )
+    if start_date and end_date:
+        trades = trades.filter(trade_date__range=[start_date, end_date])
+    elif start_date:
+        trades = trades.filter(trade_date__gte=start_date)
+    elif end_date:
+        trades = trades.filter(trade_date__lte=end_date)
 
+    # 2. Symbol Filter
     if symbol_filter and symbol_filter != 'ALL':
         trades = trades.filter(symbol=symbol_filter)
 
-    # ✅ Fix 1: एक ही aggregate call में सब कैलकुलेट करो — 3 अलग queries की जगह 1
-    # from django.db.models import Sum, Count, Q
-    # stats = trades.aggregate(
-    #     total_pnl  = Sum('pnl'),
-    #     total      = Count('id'),
-    #     # wins       = Count('id', filter=Q(result='TARGET')),
-    #     # losses     = Count('id', filter=Q(result='SL')),
-    #     wins       = Count('id', filter=Q(result='TARGET') | (Q(result='MANUAL_EXIT', pnl__gt=0))),
-    #     losses     = Count('id', filter=Q(result='SL') | (Q(result='MANUAL_EXIT', pnl__lt=0))),
-    # )
+    # 3. Result Filter
+    if result_filter and result_filter != 'ALL':
+        if result_filter == 'TARGET':
+            trades = trades.filter(Q(result='TARGET') | (Q(result='MANUAL_EXIT', pnl__gt=0)))
+        elif result_filter == 'SL':
+            trades = trades.filter(Q(result='SL') | (Q(result='MANUAL_EXIT', pnl__lt=0)))
+        else:
+            trades = trades.filter(result=result_filter)
 
-    # total_pnl    = round(stats['total_pnl'] or 0, 2)
-    # total_trades = stats['total']
-    # wins         = stats['wins']
-    # losses       = stats['losses']
-    # closed_trades = wins + losses
-    # win_rate     = round((wins / closed_trades * 100), 1) if closed_trades > 0 else 0
+    # 4. Trade Type Filter (CALL / PUT)
+    if type_filter and type_filter != 'ALL':
+        trades = trades.filter(trade_type=type_filter)
 
-    # ✅ Fix 1: एक ही aggregate call में सब कैलकुलेट करो
+    # 5. Case Number Filter
+    if case_filter and case_filter != 'ALL':
+        try:
+            trades = trades.filter(scenario_no=int(case_filter))
+        except (ValueError, TypeError):
+            pass
+
+    # Aggregate stats
     from django.db.models import Sum, Count, Q
     stats = trades.aggregate(
-        total_pnl  = Sum('pnl'),
-        total_pnl_rupees = Sum('pnl_rupees'), # 👈 यह नई लाइन जोड़ें
-        total      = Count('id'),
-        wins       = Count('id', filter=Q(result='TARGET') | (Q(result='MANUAL_EXIT', pnl__gt=0))),
-        losses     = Count('id', filter=Q(result='SL') | (Q(result='MANUAL_EXIT', pnl__lt=0))),
+        total_pnl        = Sum('pnl'),
+        total_pnl_rupees = Sum('pnl_rupees'),
+        total            = Count('id'),
+        wins             = Count('id', filter=Q(result='TARGET') | (Q(result='MANUAL_EXIT', pnl__gt=0))),
+        losses           = Count('id', filter=Q(result='SL') | (Q(result='MANUAL_EXIT', pnl__lt=0))),
     )
 
     total_pnl        = round(stats['total_pnl'] or 0, 2)
-    total_pnl_rupees = round(stats['total_pnl_rupees'] or 0, 2) # 👈 यह भी जोड़ें
+    total_pnl_rupees = round(stats['total_pnl_rupees'] or 0, 2)
     total_trades     = stats['total']
     wins             = stats['wins']
     losses           = stats['losses']
     closed_trades    = wins + losses
     win_rate         = round((wins / closed_trades * 100), 1) if closed_trades > 0 else 0
 
-    # ✅ Fix 2: unique_symbols — SKIPPED-only symbols filter होंगे, order_by भी
+    # Choices for dropdowns
     unique_symbols = (
         PaperTrade.objects
         .exclude(result="SKIPPED")
@@ -3357,30 +4884,80 @@ def trade_dashboard(request):
         .order_by('symbol')
     )
 
-    # return render(request, 'mystock/trade_dashboard.html', {
-    #     'trades'         : trades.order_by('-trade_date', '-entry_time'),
-    #     'start_date'     : start_date,
-    #     'end_date'       : end_date,
-    #     'selected_symbol': symbol_filter or 'ALL',
-    #     'unique_symbols' : unique_symbols,
-    #     'total_pnl'      : total_pnl,
-    #     'total_trades'   : total_trades,   # ✅ Fix 1: template में trades.count नहीं चलेगा
-    #     'wins'           : wins,            # ✅ Fix 2: नये stat cards के लिए
-    #     'losses'         : losses,
-    #     'win_rate'       : win_rate,
-    # })
+    unique_cases = (
+        PaperTrade.objects
+        .exclude(result="SKIPPED")
+        .exclude(scenario_no__isnull=True)
+        .values_list('scenario_no', flat=True)
+        .distinct()
+        .order_by('scenario_no')
+    )
+
+    # ── Case-wise Analysis for current filtered set ──
+    case_trades = trades.exclude(scenario_no__isnull=True)
+
+    case_target_qs = (
+        case_trades.filter(result='TARGET')
+        .values('scenario_no')
+        .annotate(cnt=Count('id'))
+        .order_by('-cnt')
+    )
+    case_sl_qs = (
+        case_trades.filter(result='SL')
+        .values('scenario_no')
+        .annotate(cnt=Count('id'))
+        .order_by('-cnt')
+    )
+
+    case_summary_raw = {}
+    for row in case_target_qs:
+        cn = row['scenario_no']
+        case_summary_raw.setdefault(cn, {'scenario_no': cn, 'targets': 0, 'sl': 0})
+        case_summary_raw[cn]['targets'] = row['cnt']
+    for row in case_sl_qs:
+        cn = row['scenario_no']
+        case_summary_raw.setdefault(cn, {'scenario_no': cn, 'targets': 0, 'sl': 0})
+        case_summary_raw[cn]['sl'] = row['cnt']
+
+    case_summary    = sorted(case_summary_raw.values(), key=lambda x: x['scenario_no'])
+    top_target_case = case_target_qs.first()
+    top_sl_case     = case_sl_qs.first()
+
+    # ── Sorting Logic ──
+    SORT_MAP = {
+        'time_desc':   ['-trade_date', '-entry_time'],
+        'time_asc':    ['trade_date', 'entry_time'],
+        'pnl_desc':    ['-pnl', '-trade_date'],
+        'pnl_asc':     ['pnl', '-trade_date'],
+        'case_asc':    ['scenario_no', '-trade_date', '-entry_time'],
+        'case_desc':   ['-scenario_no', '-trade_date', '-entry_time'],
+        'result_asc':  ['result', '-trade_date', '-entry_time'],
+        'symbol_asc':  ['symbol', '-trade_date', '-entry_time'],
+    }
+    order_fields = SORT_MAP.get(sort_by, ['-trade_date', '-entry_time'])
+    ordered_trades = trades.order_by(*order_fields)
+
     return render(request, 'mystock/trade_dashboard.html', {
-        'trades'         : trades.order_by('-trade_date', '-entry_time'),
-        'start_date'     : start_date,
-        'end_date'       : end_date,
-        'selected_symbol': symbol_filter or 'ALL',
-        'unique_symbols' : unique_symbols,
-        'total_pnl'      : total_pnl,
-        'total_pnl_rupees': total_pnl_rupees, # 👈 इसे HTML के लिए पास करें
-        'total_trades'   : total_trades,
-        'wins'           : wins,
-        'losses'         : losses,
-        'win_rate'       : win_rate,
+        'trades'           : ordered_trades,
+        'start_date'       : start_date,
+        'end_date'         : end_date,
+        'selected_symbol'  : symbol_filter or 'ALL',
+        'selected_result'  : result_filter or 'ALL',
+        'selected_type'    : type_filter or 'ALL',
+        'selected_case'    : case_filter or 'ALL',
+        'selected_sort'    : sort_by,
+        'selected_preset'  : preset,
+        'unique_symbols'   : unique_symbols,
+        'unique_cases'     : unique_cases,
+        'total_pnl'        : total_pnl,
+        'total_pnl_rupees' : total_pnl_rupees,
+        'total_trades'     : total_trades,
+        'wins'             : wins,
+        'losses'           : losses,
+        'win_rate'         : win_rate,
+        'case_summary'     : case_summary,
+        'top_target_case'  : top_target_case,
+        'top_sl_case'      : top_sl_case,
     })
 
 
@@ -3467,64 +5044,204 @@ def _serialize_row(row: dict, time_str: str) -> dict:
 def market_replay_view(request):
     """सिर्फ HTML पेज रेंडर करेगा"""
     context = {
-        'symbols': ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'SENSEX'],
+        'symbols': ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX'],
     }
     return render(request, 'mystock/market_replay.html', context)
+
+
+_REPLAY_MEM_CACHE = {}
+_REPLAY_MEM_ORDER = []
+
+
+def _calc_reversal_lines_compact(symbol: str, sr_dict: dict, spot: float, compact_chain: list) -> list:
+    """Fast compact-row equivalent of get_reversal_lines_for_replay (0 dict allocation)."""
+    try:
+        if not sr_dict or not compact_chain:
+            return []
+
+        step = STEP_MAP.get(symbol, DEFAULT_STEP)
+        eff_res, eff_sup = _calc_eff_strikes_from_dict(sr_dict, symbol)
+        if eff_res == 0:
+            eff_res = spot + step
+        if eff_sup == 0:
+            eff_sup = spot - step
+
+        global_low = min(eff_res, eff_sup) - step
+        global_high = max(eff_res, eff_sup) + step
+
+        lines = []
+        seen_ce = set()
+        seen_pe = set()
+
+        for r in compact_chain:
+            strike = r[0]
+            if not (global_low <= strike <= global_high):
+                continue
+            if strike == eff_res:
+                val = r[17]
+                if val > 0:
+                    lines.append({"price": val, "color": "#ff8c00", "width": 3, "label": f"R {strike:.0f}"})
+                    seen_ce.add(val)
+            if strike == eff_sup:
+                val = r[18]
+                if val > 0:
+                    lines.append({"price": val, "color": "#00bfff", "width": 3, "label": f"S {strike:.0f}"})
+                    seen_pe.add(val)
+
+        for r in compact_chain:
+            strike = r[0]
+            if not (global_low <= strike <= global_high):
+                continue
+            if strike != eff_res:
+                val = r[17]
+                if val > 0 and val >= spot and val not in seen_ce:
+                    seen_ce.add(val)
+                    lines.append({"price": val, "color": "#f85149", "width": 1, "label": f"CE {strike:.0f}"})
+            if strike != eff_sup:
+                val = r[18]
+                if val > 0 and val < spot and val not in seen_pe:
+                    seen_pe.add(val)
+                    lines.append({"price": val, "color": "#3fb950", "width": 1, "label": f"P {strike:.0f}"})
+
+        lines.sort(key=lambda x: x["price"], reverse=True)
+        return lines
+    except Exception:
+        return []
 
 
 @login_required
 def market_replay_data_api(request):
     """
-    चुनी गई Date का सारा Option Chain और SR Data एक साथ (Bulk)
+    चुनी गई Date का सारा Option Chain और SR Data एक साथ (Fast Compact Bulk)
     Frontend को भेजेगा ताकि JS उसे अपने हिसाब से (Play/Pause) चला सके।
-    (बिना ऑटो-ट्रेडिंग के)
     """
-    symbol   = request.GET.get('symbol', 'NIFTY').upper()
-    date_str = request.GET.get('date')
+    import zlib
+    from django.db import connection
+
+    symbol     = request.GET.get('symbol', 'NIFTY').upper()
+    date_str   = request.GET.get('date')
+    expiry_str = (request.GET.get('expiry') or '').strip()
 
     if not date_str:
         return JsonResponse({'error': 'Date is required'}, status=400)
 
     try:
         selected_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+        is_past_date = selected_date < timezone.localdate()
+        cache_key = f"replay_bulk_v3_{symbol}_{date_str}_{expiry_str or 'all'}"
 
-        # ✅ Fix #2 comment: HH:MM:SS (24-hour) format use हो रहा है
-        # इसलिए string comparison lexicographically सही है।
-        # कभी भी 12-hour format (%I) use मत करना वरना comparison टूट जाएगा।
+        # ⚡ Fast Cache Hit (Memory + Redis) for historical dates
+        if is_past_date:
+            mem_blob = _REPLAY_MEM_CACHE.get(cache_key)
+            if mem_blob:
+                return HttpResponse(zlib.decompress(mem_blob), content_type='application/json')
+            try:
+                redis_blob = caches['default'].get(cache_key)
+                if redis_blob:
+                    _REPLAY_MEM_CACHE[cache_key] = redis_blob
+                    if cache_key not in _REPLAY_MEM_ORDER:
+                        _REPLAY_MEM_ORDER.append(cache_key)
+                    return HttpResponse(zlib.decompress(redis_blob), content_type='application/json')
+            except Exception:
+                pass
+
         day_start = timezone.make_aware(datetime.combine(selected_date, MARKET_START))
         day_end   = timezone.make_aware(datetime.combine(selected_date, MARKET_END))
+        ds_utc    = day_start.astimezone(dt_timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+        de_utc    = day_end.astimezone(dt_timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
 
-        # ── 1. Option Chain Data ─────────────────────────────────────────────
-        oc_data = OptionChain.objects.filter(
-            Symbol=symbol, Time__gte=day_start, Time__lte=day_end
-        ).values(
-            'Time', 'Strike_Price', 'Spot_Price',
-            'CE_OI', 'PE_OI', 'CE_OI_percent', 'PE_OI_percent',
-            'CE_Volume', 'PE_Volume', 'CE_Volume_percent', 'PE_Volume_percent',
-            'CE_COI', 'PE_COI', 'CE_COI_percent', 'PE_COI_percent',
-            'Reversl_Ce', 'Reversl_Pe'
-        ).order_by('Time', 'Strike_Price')
+        step = STEP_MAP.get(symbol, DEFAULT_STEP)
+        strike_span = step * 18
 
-        if not oc_data.exists():
+        # ── 1. Fast Raw Indexed Option Chain Fetch (±18 strikes around spot) ──
+        exp_filter_sql = ""
+        params = [symbol, ds_utc, de_utc, strike_span, strike_span]
+
+        if expiry_str and expiry_str != 'Other':
+            try:
+                datetime.strptime(expiry_str, '%Y-%m-%d')
+                with connection.cursor() as cur:
+                    cur.execute(
+                        "SELECT 1 FROM mystock_optionchain WHERE Symbol=%s AND Time>=%s AND Time<=%s AND Expiry_Date=%s LIMIT 1",
+                        [symbol, ds_utc, de_utc, expiry_str]
+                    )
+                    if cur.fetchone():
+                        exp_filter_sql = " AND Expiry_Date = %s"
+                        params.append(expiry_str)
+            except ValueError:
+                pass
+
+        sql = f"""
+            SELECT Time, Strike_Price, Spot_Price,
+                   CE_OI, PE_OI, CE_OI_percent, PE_OI_percent,
+                   CE_Volume, PE_Volume, CE_Volume_percent, PE_Volume_percent,
+                   CE_COI, PE_COI, CE_COI_percent, PE_COI_percent,
+                   CE_LTP, PE_LTP, CE_CLTP, PE_CLTP,
+                   Reversl_Ce, Reversl_Pe,
+                   CE_IV, PE_IV, CE_Delta, PE_Delta
+            FROM mystock_optionchain
+            WHERE Symbol = %s AND Time >= %s AND Time <= %s
+              AND (Spot_Price IS NULL OR Spot_Price = 0 OR Strike_Price BETWEEN Spot_Price - %s AND Spot_Price + %s)
+              {exp_filter_sql}
+            ORDER BY Time
+        """
+
+        with connection.cursor() as cur:
+            cur.execute(sql, params)
+            rows = cur.fetchall()
+
+        if not rows:
             return JsonResponse(
                 {'error': 'इस तारीख का कोई Option Chain डेटा नहीं है।'},
                 status=404
             )
 
-        # Time के हिसाब से डेटा को group करना
+        ist_tz = timezone.get_current_timezone()
         grouped_oc = {}
-        for row in oc_data:
-            t_str = timezone.localtime(row['Time']).strftime('%H:%M:%S')
+        last_t = None
+        last_t_str = ''
 
-            if t_str not in grouped_oc:
-                grouped_oc[t_str] = {
-                    # ✅ Fix #3: _safe_float से Decimal → float
-                    'spot': _safe_float(row['Spot_Price']),
+        for r in rows:
+            t = r[0]
+            if t != last_t:
+                last_t = t
+                if isinstance(t, str):
+                    t_dt = datetime.fromisoformat(t)
+                else:
+                    t_dt = t
+                if t_dt.tzinfo is None:
+                    t_dt = t_dt.replace(tzinfo=dt_timezone.utc)
+                last_t_str = t_dt.astimezone(ist_tz).strftime('%H:%M:%S')
+
+            if last_t_str not in grouped_oc:
+                grouped_oc[last_t_str] = {
+                    'spot': round(float(r[2] or 0.0), 2),
                     'chain': []
                 }
 
-            # ✅ Fix #3: सभी fields को safely serialize करो
-            grouped_oc[t_str]['chain'].append(_serialize_row(dict(row), t_str))
+            grouped_oc[last_t_str]['chain'].append([
+                float(r[1] or 0.0),
+                round(float(r[3] or 0.0), 2), round(float(r[4] or 0.0), 2),
+                round(float(r[5] or 0.0), 1), round(float(r[6] or 0.0), 1),
+                round(float(r[7] or 0.0), 2), round(float(r[8] or 0.0), 2),
+                round(float(r[9] or 0.0), 1), round(float(r[10] or 0.0), 1),
+                round(float(r[11] or 0.0), 2), round(float(r[12] or 0.0), 2),
+                round(float(r[13] or 0.0), 1), round(float(r[14] or 0.0), 1),
+                round(float(r[15] or 0.0), 2), round(float(r[16] or 0.0), 2),
+                round(float(r[17] or 0.0), 2), round(float(r[18] or 0.0), 2),
+                round(float(r[19] or 0.0), 2), round(float(r[20] or 0.0), 2),
+                round(float(r[21] or 0.0), 1), round(float(r[22] or 0.0), 1),
+                round(float(r[23] or 0.0), 2), round(float(r[24] or 0.0), 2),
+            ])
+
+        # Sort strikes & trim to exact ±15 around spot per tick
+        for data in grouped_oc.values():
+            ch = data['chain']
+            ch.sort(key=lambda x: x[0])
+            sp = data['spot']
+            if len(ch) > 31 and sp > 0:
+                ci = min(range(len(ch)), key=lambda i: abs(ch[i][0] - sp))
+                data['chain'] = ch[max(0, ci - 15):min(len(ch), ci + 16)]
 
         # ── 2. SR Data ───────────────────────────────────────────────────────
         sr_data_qs = LiveSRData.objects.filter(
@@ -3534,38 +5251,56 @@ def market_replay_data_api(request):
             'supprt_strike', 'supprt_status'
         ).order_by('Time')
 
-        # ✅ Fix #4: tuple list की जगह sorted keys + dict — cleaner और faster
         sr_data_by_time = {}
         for row in sr_data_qs:
             t_str = timezone.localtime(row['Time']).strftime('%H:%M:%S')
-            row_s = _serialize_row(dict(row), t_str)
-            # एक ही time पर multiple rows हों तो latest रखो
-            sr_data_by_time[t_str] = row_s
+            sr_data_by_time[t_str] = {
+                'Time': t_str,
+                'resistance_strike': _safe_float(row['resistance_strike']),
+                'resistance_status': row['resistance_status'] or '',
+                'supprt_strike': _safe_float(row['supprt_strike']),
+                'supprt_status': row['supprt_status'] or '',
+            }
 
-        sr_sorted_times = sorted(sr_data_by_time.keys())   # ✅ Fix #2: sorted list
+        if not sr_data_by_time:
+            start_ms = int(day_start.timestamp() * 1000)
+            end_ms = int(day_end.timestamp() * 1000)
+            mv_qs = market_view.objects.filter(
+                underlyingAsset__iexact=symbol,
+                ltt_index__range=(start_ms, end_ms)
+            ).order_by('ltt_index')
+            for mv in mv_qs:
+                dt_val = datetime.fromtimestamp(mv.ltt_index / 1000.0, tz=ist_tz)
+                t_str = dt_val.strftime('%H:%M:%S')
+                sr_data_by_time[t_str] = {
+                    'Time': t_str,
+                    'resistance_strike': float(mv.resistance_strike or 0),
+                    'resistance_status': mv.resistance_status or '',
+                    'supprt_strike': float(mv.support_strike or 0),
+                    'supprt_status': mv.support_status or '',
+                }
+
+        sr_sorted_times = sorted(sr_data_by_time.keys())
 
         # ── 3. Master Levels ─────────────────────────────────────────────────
-        master_levels = get_master_levels(symbol, selected_date)
+        master_levels = get_master_levels(symbol, selected_date, use_cache=True)
 
-        # ── 4. रिवर्सल लाइनें — Forward Fill + per-tick lines ───────────────
+        # ── 4. रिवर्सल लाइनें — Forward Fill + per-tick compact lines ────────
         final_timeline  = {}
         sorted_oc_times = sorted(grouped_oc.keys())
 
         last_known_sr = {}
-        sr_ptr        = 0                        # ✅ Fix #4: index pointer
+        sr_ptr        = 0
 
         for t_str in sorted_oc_times:
             data = grouped_oc[t_str]
-
-            # ✅ Fix #2 & #4: string comparison HH:MM:SS में सही है (24-hr format)
             while sr_ptr < len(sr_sorted_times) and sr_sorted_times[sr_ptr] <= t_str:
                 last_known_sr = sr_data_by_time[sr_sorted_times[sr_ptr]]
                 sr_ptr += 1
 
-            current_lines = get_reversal_lines_for_replay(
-                symbol, date_str, last_known_sr, data['chain']
+            current_lines = _calc_reversal_lines_compact(
+                symbol, last_known_sr, data['spot'], data['chain']
             )
-
             final_timeline[t_str] = {
                 'oc':    data,
                 'sr':    last_known_sr,
@@ -3580,18 +5315,33 @@ def market_replay_data_api(request):
             if chart_res and chart_res.get("success"):
                 candles = parse_candles(chart_res["data"])
 
-        return JsonResponse({
+        payload_bytes = json.dumps({
             'success':       True,
+            'compact':       True,
             'symbol':        symbol,
             'date':          date_str,
             'master_levels': master_levels,
             'timeline':      sorted_oc_times,
             'timeline_data': final_timeline,
             'candles':       candles
-        })
+        }, separators=(',', ':')).encode('utf-8')
+
+        if is_past_date:
+            try:
+                compressed = zlib.compress(payload_bytes, level=5)
+                _REPLAY_MEM_CACHE[cache_key] = compressed
+                if cache_key not in _REPLAY_MEM_ORDER:
+                    _REPLAY_MEM_ORDER.append(cache_key)
+                while len(_REPLAY_MEM_ORDER) > 4:
+                    old_k = _REPLAY_MEM_ORDER.pop(0)
+                    _REPLAY_MEM_CACHE.pop(old_k, None)
+                caches['default'].set(cache_key, compressed, timeout=86400)
+            except Exception:
+                pass
+
+        return HttpResponse(payload_bytes, content_type='application/json')
 
     except Exception as e:
-        # ✅ Fix #7 & #9: print की जगह logger.exception (full traceback भी log होगा)
         logger.exception(
             "market_replay_data_api failed | symbol=%s | date=%s", symbol, date_str
         )
@@ -4163,7 +5913,7 @@ def reversal_base_status_api(request):
 
     # ── 1. Master Levels (current R/S reversal values) ────────────────────────
     try:
-        master = get_master_levels(symbol, today)
+        master = get_master_levels(symbol, today, use_cache=True)
     except Exception:
         master = None
 
@@ -4552,7 +6302,6 @@ def news_api(request):
 
 
 # ── Auto LTP Calculator API  (100% Cache — No DB) ────────────────────────────
-@login_required
 @require_GET
 def auto_ltp_reversal_api(request):
     """
@@ -4576,7 +6325,18 @@ def auto_ltp_reversal_api(request):
     spot      = caches['default'].get(f'live_nifty_spot_{symbol}')
 
     if not live_data:
-        return JsonResponse({'status': 'error', 'message': 'Live data cache खाली है — लूप चल रहा है?'}, status=503)
+        latest_rec = OptionChain.objects.filter(Symbol__iexact=symbol).order_by('-id').first()
+        if latest_rec:
+            from datetime import timedelta
+            t_win = timedelta(seconds=3)
+            qs = OptionChain.objects.filter(
+                Symbol__iexact=symbol,
+                Time__range=(latest_rec.Time - t_win, latest_rec.Time + t_win)
+            ).values()
+            live_data = list(qs)
+            spot = latest_rec.Spot_Price
+        else:
+            return JsonResponse({'status': 'error', 'message': 'Live data उपलब्ध नहीं है'}, status=503)
 
     spot = float(spot or 0)
 
@@ -4605,11 +6365,20 @@ def auto_ltp_reversal_api(request):
     def est_ltp(rev):
         if not rev or not spot:
             return None
-        val = cur_ltp + (float(rev) - spot) * cur_delta
-        return round(max(val, 0.05), 2)
+        try:
+            r_val = float(rev)
+            if math.isnan(r_val) or math.isinf(r_val):
+                return None
+            val = cur_ltp + (r_val - spot) * cur_delta
+            return round(max(val, 0.05), 2)
+        except (ValueError, TypeError):
+            return None
 
     reversal    = target_row.get(adj_col)
-    target_spot = float(reversal) if reversal else None
+    try:
+        target_spot = float(reversal) if reversal else None
+    except (ValueError, TypeError):
+        target_spot = None
     estimated   = est_ltp(reversal)
 
     # ── Adjacent strikes (Target strike के आस-पास) ───────────────────
@@ -4625,10 +6394,17 @@ def auto_ltp_reversal_api(request):
     def row_info(row):
         if not row:
             return None, None, None
-        sp   = float(row.get('Strike_Price', 0))
-        rv   = row.get(adj_col)
-        ltp  = est_ltp(rv)
-        return sp, (round(float(rv), 2) if rv else None), ltp
+        try:
+            sp = float(row.get('Strike_Price', 0))
+        except (ValueError, TypeError):
+            sp = 0
+        rv  = row.get(adj_col)
+        ltp = est_ltp(rv)
+        try:
+            rv_float = round(float(rv), 2) if rv else None
+        except (ValueError, TypeError):
+            rv_float = None
+        return sp, rv_float, ltp
 
     lower_strike, lower_rev, lower_ltp = row_info(lower_row)
     upper_strike, upper_rev, upper_ltp = row_info(upper_row)

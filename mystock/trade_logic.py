@@ -2,10 +2,11 @@ from django.test import TestCase
 
 import re
 import math
+from datetime import datetime, time as dt_time
 from django.utils import timezone
 from django.core.cache import caches
 from django.db.models import Q
-from .models import OptionChain, LiveSRData, PaperTrade
+from .models import OptionChain, PaperTrade, market_view, InstrumentStore, BotSettings
 from .levels_logic import calculate_eff_res, calculate_eff_sup, parse_status_type, STEP_MAP, parse_sr_status
 
 
@@ -38,8 +39,78 @@ class SmartCache:
         except Exception:
             pass
 
+    def delete(self, key):
+        try:
+            caches['default'].delete(key)
+        except Exception:
+            pass
+        try:
+            caches['db_cache'].delete(key)
+        except Exception:
+            pass
+
 
 cache = SmartCache()
+
+
+BOT_SETTINGS_CACHE_KEYS = ('bot_settings_cache', 'bot_settings_v1', 'admin_status_api_v1')
+
+
+def get_bot_settings():
+    """Return BotSettings(id=1) from cache or DB with separate buffer fields."""
+    settings = cache.get('bot_settings_cache')
+    if (
+        settings is None
+        or not hasattr(settings, 'target_buffer')
+        or not hasattr(settings, 'sl_buffer')
+    ):
+        settings, _ = BotSettings.objects.get_or_create(id=1)
+        cache.set('bot_settings_cache', settings, 300)
+    return settings
+
+
+def invalidate_bot_settings_cache():
+    """Clear all BotSettings-related cache entries across Redis and DB cache."""
+    for key in BOT_SETTINGS_CACHE_KEYS:
+        cache.delete(key)
+
+
+def compute_buffered_exit_levels(
+    trade_type,
+    entry_spot,
+    raw_target,
+    raw_sl,
+    target_pts,
+    sl_pts,
+    target_buffer,
+    sl_buffer,
+):
+    """Compute effective (target, sl) levels using separate target_buffer and sl_buffer."""
+    entry = float(entry_spot)
+    tgt_pts = float(target_pts)
+    stop_pts = float(sl_pts)
+    tgt_buf = float(target_buffer)
+    sl_buf = float(sl_buffer)
+
+    has_target = raw_target is not None and float(raw_target) > 0
+    has_sl = raw_sl is not None and float(raw_sl) > 0
+
+    if trade_type == 'PUT':
+        base_target = float(raw_target) if has_target else (entry - tgt_pts)
+        base_sl = float(raw_sl) if has_sl else (entry + stop_pts)
+        if base_sl <= entry:
+            base_sl = entry + stop_pts
+        eff_target = base_target + tgt_buf
+        eff_sl = base_sl + sl_buf
+    else:
+        base_target = float(raw_target) if has_target else (entry + tgt_pts)
+        base_sl = float(raw_sl) if has_sl else (entry - stop_pts)
+        if base_sl >= entry:
+            base_sl = entry - stop_pts
+        eff_target = base_target - tgt_buf
+        eff_sl = base_sl - sl_buf
+
+    return round(eff_target, 2), round(eff_sl, 2)
 
 
 # ==========================================
@@ -56,38 +127,33 @@ def get_active_trade_data(symbol, selected_date):
     return None, None
 
 
-def get_master_levels(symbol, selected_date=None):
+def get_master_levels(symbol, selected_date=None, use_cache=False):
     if selected_date is None:
         selected_date = timezone.now().date()
 
     symbol_upper = re.sub(r'[^A-Z]', '', symbol.upper()) # (ex: 'NSE_INDEX|NIFTY 50' से सिर्फ 'NIFTY' निकालें)
+    today = timezone.now().date()
+    cache_key_live = f"master_levels_{symbol_upper}"
+    cache_key_date = f"master_levels_{symbol_upper}_{selected_date}"
+
+    # 🚀 अगर use_cache True है, तो पहले Cache से चेक करें
+    if use_cache:
+        cached_levels = cache.get(cache_key_live if selected_date == today else cache_key_date)
+        if cached_levels:
+            return cached_levels
+
     step = STEP_MAP.get(symbol_upper, 50)
 
-    # step      = 100 if "BANKNIFTY" in symbol or "SENSEX" in symbol else 50
-    # symbol_upper = symbol.upper()
-    
-    # if "MIDCPNIFTY" in symbol_upper:
-    #     step = 25
-    # elif "BANKNIFTY" in symbol_upper or "SENSEX" in symbol_upper:
-    #     step = 100
-    # else:
-    #     step = 50 # NIFTY, FINNIFTY या कोई और हो तो 50
+  
 
     tolerance = 30.0
 
     levels = {
         "R": {"strike": 0, "entry": None, "target": None, "sl": None, "status": "", "tag": "R"},
         "S": {"strike": 0, "entry": None, "target": None, "sl": None, "status": "", "tag": "S"},
+        "scenario_no": None,
+        "final_view": None,
     }
-
-    sr = (
-        LiveSRData.objects
-        .filter(Symbol__iexact=symbol, Time__date=selected_date)
-        .order_by('-Time')
-        .first()
-    )
-    if not sr:
-        return levels
 
     def get_rev_val(strike, side, period=1):
         today = timezone.now().date()
@@ -110,12 +176,13 @@ def get_master_levels(symbol, selected_date=None):
                     if valid_count > 0:
                         return round(total_val / valid_count, 2)
 
+        start_dt = timezone.make_aware(datetime.combine(selected_date, dt_time.min)) if not timezone.is_aware(datetime.combine(selected_date, dt_time.min)) else datetime.combine(selected_date, dt_time.min)
+        end_dt = timezone.make_aware(datetime.combine(selected_date, dt_time.max)) if not timezone.is_aware(datetime.combine(selected_date, dt_time.max)) else datetime.combine(selected_date, dt_time.max)
         rows = (
             OptionChain.objects
-            .filter(Symbol__iexact=symbol, Time__date=selected_date, Strike_Price=strike)
+            .filter(Symbol=symbol.upper(), Time__range=(start_dt, end_dt), Strike_Price=strike)
             .order_by('-Time')[:period]
         )
-        print(f"DB Query for {symbol} {strike} {side} on {selected_date}")
 
         total_val, valid_count = 0.0, 0
         for row in rows:
@@ -126,59 +193,107 @@ def get_master_levels(symbol, selected_date=None):
 
         return round(total_val / valid_count, 2) if valid_count > 0 else None
 
-    # # ==========================================
-    # # PARSE SR STATUS
-    # # ==========================================
-    # res_status = str(sr.resistance_status).upper() if sr.resistance_status else ""
-    # res_base   = float(sr.resistance_strike) if sr.resistance_strike else 0
-    # m_res      = re.search(r'(?:WTB|WTT)\s+(\d+)', res_status)
-    # res_target = float(m_res.group(1)) if m_res else res_base
+    # ══════════════════════════════════════════════════════════════
+    # Market View Service के Cache (केस) या Database से डेटा प्राप्त करें
+    # ══════════════════════════════════════════════════════════════
+    today = timezone.now().date()
+    mv_data = None
 
-    # sup_status = str(sr.supprt_status).upper() if sr.supprt_status else ""
-    # sup_base   = float(sr.supprt_strike) if sr.supprt_strike else 0
-    # m_sup      = re.search(r'(?:WTB|WTT)\s+(\d+)', sup_status)
-    # sup_target = float(m_sup.group(1)) if m_sup else sup_base
+    if selected_date == today:
+        # 1. पहले Cache से चेक करें
+        mv_data = cache.get(f"market_view_{symbol_upper}")
+        if not mv_data:
+            mv_data = cache.get(f"prev_market_view_entry_{symbol_upper}")
+        if not mv_data:
+            inst = InstrumentStore.objects.filter(symbol=symbol_upper).first()
+            if inst and inst.expiry_dates:
+                mv_data = cache.get(f"prev_market_view_entry_{symbol_upper}_{inst.expiry_dates[0]}")
 
-    # # def parse_status_type(status: str) -> str:
-    # #     """
-    # #     "Support (Vol) Shifted WTT 24400" → "SHIFTED WTT"
-    # #     "Support (Vol) WTB 24300"         → "WTB"
-    # #     "Strong Support"                  → "STRONG"
-    # #     """
-    # #     s = status.upper()
-    # #     if "SHIFTED" in s and "WTT" in s: return "SHIFTED WTT"
-    # #     if "SHIFTED" in s and "WTB" in s: return "SHIFTED WTB"
-    # #     if "WTT" in s:                    return "WTT"
-    # #     if "WTB" in s:                    return "WTB"
-    # #     if "STRONG" in s:                 return "STRONG"
-    # #     return ""
+    # 2. अगर Cache में नहीं मिला, तो market_view DB टेबल से लें
+    if not mv_data:
+        start_dt = timezone.make_aware(datetime.combine(selected_date, dt_time.min))
+        end_dt = timezone.make_aware(datetime.combine(selected_date, dt_time.max))
+        start_ms = int(start_dt.timestamp() * 1000)
+        end_ms = int(end_dt.timestamp() * 1000)
 
-    # # Parse करो
-    # res_type = parse_status_type(res_status)
-    # sup_type = parse_status_type(sup_status)
+        mv_obj = (
+            market_view.objects
+            .filter(underlyingAsset__iexact=symbol_upper, ltt_index__range=(start_ms, end_ms))
+            .order_by('-ltt_index')
+            .first()
+        )
+        if not mv_obj and selected_date == today:
+            mv_obj = market_view.objects.filter(underlyingAsset__iexact=symbol_upper).order_by('-ltt_index').first()
 
-    # # Number निकालो (Regex अब सिर्फ number के लिए)
-    # m_res = re.search(r'(\d{4,6})', res_status)
-    # m_sup = re.search(r'(\d{4,6})', sup_status)
-    # res_target = float(m_res.group(1)) if m_res else res_base
-    # sup_target = float(m_sup.group(1)) if m_sup else sup_base
+        # 🟢 सुरक्षित फॉलबैक: market_view टेबल से सिंबल का सबसे लेटेस्ट रिकॉर्ड लें
+        if not mv_obj:
+            mv_obj = market_view.objects.filter(underlyingAsset__iexact=symbol_upper).order_by('-ltt_index').first()
 
-    # ==========================================
-    # PARSE SR STATUS (अब levels_logic.py से)
-    # ==========================================
-    parsed_sr = parse_sr_status(sr)
-    
-    res_status = parsed_sr["res_status"]
-    res_base = parsed_sr["res_base"]
-    res_target = parsed_sr["res_target"]
-    res_type = parsed_sr["res_type"]
-    
-    sup_status = parsed_sr["sup_status"]
-    sup_base = parsed_sr["sup_base"]
-    sup_target = parsed_sr["sup_target"]
-    sup_type = parsed_sr["sup_type"]
+        # 🟢 अगर उस सिंबल का भी न मिले, तो market_view टेबल का कोई भी सबसे लेटेस्ट रिकॉर्ड लें
+        if not mv_obj:
+            mv_obj = market_view.objects.order_by('-ltt_index').first()
 
-    eff_res = calculate_eff_res(res_type, sup_type, res_base, res_target, step)
+        if mv_obj:
+            mv_data = {
+                'safe_top_strike': mv_obj.safe_top_strike,
+                'safe_bottom_strike': mv_obj.safe_bottom_strike,
+                'risky_top_strike': mv_obj.risky_top_strike,
+                'risky_bottom_strike': mv_obj.risky_bottom_strike,
+                'safe_top_price': mv_obj.safe_top_price,
+                'safe_bottom_price': mv_obj.safe_bottom_price,
+                'scenario_no': mv_obj.scenario_no,
+                'resistance_strike': mv_obj.resistance_strike,
+                'resistance_status': mv_obj.resistance_status,
+                'resistance_status_strike': mv_obj.resistance_status_strike,
+                'support_strike': mv_obj.support_strike,
+                'support_status': mv_obj.support_status,
+                'support_status_strike': mv_obj.support_status_strike,
+                'resistance_view': mv_obj.resistance_view,
+                'support_view': mv_obj.support_view,
+                'final_view': mv_obj.final_view,
+                'resistance_shifting_status': mv_obj.resistance_shifting_status,
+                'support_shifting_status': mv_obj.support_shifting_status,
+                'resistance_is_shifted': getattr(mv_obj, 'resistance_is_shifted', False),
+                'support_is_shifted': getattr(mv_obj, 'support_is_shifted', False),
+            }
+
+    if not mv_data:
+        return levels
+
+    # Market View Service के केस (Case / Scenario) से लेवल्स निकालें
+    safe_top = float(mv_data.get('safe_top_strike') or 0)
+    safe_bot = float(mv_data.get('safe_bottom_strike') or 0)
+    scenario_no = mv_data.get('scenario_no', 0)
+
+    r_status = str(mv_data.get('resistance_status') or 'STRONG')
+    s_status = str(mv_data.get('support_status') or 'STRONG')
+    r_base = float(mv_data.get('resistance_strike') or 0)
+    s_base = float(mv_data.get('support_strike') or 0)
+    r_target = float(mv_data.get('resistance_status_strike') or r_base)
+    s_target = float(mv_data.get('support_status_strike') or s_base)
+
+    is_r_shifted = bool(mv_data.get('resistance_is_shifted'))
+    is_s_shifted = bool(mv_data.get('support_is_shifted'))
+    if not is_r_shifted:
+        r_shift_text = str(mv_data.get('resistance_shifting_status') or '')
+        if "SHIFTED" in r_shift_text.upper():
+            is_r_shifted = True
+    if not is_s_shifted:
+        s_shift_text = str(mv_data.get('support_shifting_status') or '')
+        if "SHIFTED" in s_shift_text.upper():
+            is_s_shifted = True
+
+    r_type_for_calc = f"SHIFTED {r_status}" if (is_r_shifted and "SHIFTED" not in r_status.upper()) else r_status
+    s_type_for_calc = f"SHIFTED {s_status}" if (is_s_shifted and "SHIFTED" not in s_status.upper()) else s_status
+
+    eff_res = safe_top if safe_top > 0 else calculate_eff_res(r_type_for_calc, s_type_for_calc, r_base, r_target, step)
+    eff_sup = safe_bot if safe_bot > 0 else calculate_eff_sup(s_type_for_calc, r_type_for_calc, s_base, s_target, step)
+
+    r_prefix = "SHIFTED " if (is_r_shifted and "SHIFTED" not in r_status.upper()) else ""
+    s_prefix = "SHIFTED " if (is_s_shifted and "SHIFTED" not in s_status.upper()) else ""
+
+    res_status = f"{r_prefix}{r_status}"
+    sup_status = f"{s_prefix}{s_status}"
 
     
        
@@ -253,7 +368,7 @@ def get_master_levels(symbol, selected_date=None):
     levels["R"]["sl"]     = get_rev_val(eff_res + step, 'CE')
     levels["R"]["tag"]    = 'R' if eff_res == original_eff_res else 'R_SHIFTED'
 
-    eff_sup = calculate_eff_sup(res_type, sup_type, sup_base, sup_target, step)
+    # eff_sup is already computed above from Market View Service or LiveSRData
 
 
          
@@ -338,4 +453,24 @@ def get_master_levels(symbol, selected_date=None):
     levels["S"]["sl"]     = get_rev_val(eff_sup - step, 'PE')
     levels["S"]["tag"]    = 'S' if eff_sup == original_eff_sup else 'S_SHIFTED'
 
+    if mv_data:
+        levels["scenario_no"] = mv_data.get('scenario_no')
+        levels["final_view"]  = mv_data.get('final_view')
+
+    # 💾 Master Levels को Cache (केस) में सेव करें (12 घंटे / 43200 सेकंड)
+    try:
+        cache.set(cache_key_live, levels, 5)
+        cache.set(cache_key_date, levels, 43200)
+    except Exception as e:
+        print(f"❌ Error caching master_levels: {e}")
+
     return levels
+
+
+def get_cached_master_levels(symbol, selected_date=None):
+    """
+    Master levels को सीधे Cache से लेने का तेज़ तरीका।
+    अगर Cache खाली हो, तो अपने-आप कैलकुलेट करके Cache में सेव कर देगा।
+    """
+    return get_master_levels(symbol, selected_date=selected_date, use_cache=True)
+

@@ -16,6 +16,7 @@ from django.utils import timezone
 from django.db.models import Min, Max
 
 from mystock.models import OptionChain, LiveSRData
+from mystock.trade_logic import get_bot_settings, compute_buffered_exit_levels
 
 
 class Command(BaseCommand):
@@ -26,18 +27,31 @@ class Command(BaseCommand):
         parser.add_argument('--date',     required=True,         help='Date YYYY-MM-DD')
         parser.add_argument('--interval', default=1, type=int,   help='हर N मिनट पर tick simulate करें')
         parser.add_argument('--show-all', action='store_true',   help='हर tick की detail दिखाएं')
-        parser.add_argument('--target-pts', default=None, type=float, help='Fixed target points (default: dynamic)')
-        parser.add_argument('--sl-pts',     default=None, type=float, help='Fixed SL points (default: dynamic)')
-        parser.add_argument('--buffer',     default=2.0,  type=float, help='Reversal buffer (default: 2.0)')
+        parser.add_argument('--target-pts',    default=None, type=float, help='Fixed target points (default: BotSettings)')
+        parser.add_argument('--sl-pts',        default=None, type=float, help='Fixed SL points (default: BotSettings)')
+        parser.add_argument('--buffer',        default=None, type=float, help='Entry reversal buffer (default: BotSettings)')
+        parser.add_argument('--target-buffer', default=None, type=float, help='Target buffer (default: BotSettings)')
+        parser.add_argument('--sl-buffer',     default=None, type=float, help='SL buffer (default: BotSettings)')
 
     def handle(self, *args, **options):
-        symbol      = options['symbol'].upper()
-        date_str    = options['date']
-        interval    = options['interval']
-        show_all    = options['show_all']
-        TARGET_PTS  = options['target_pts'] or 50
-        SL_PTS      = options['sl_pts']     or 50
-        BUFFER      = options['buffer']
+        symbol        = options['symbol'].upper()
+        date_str      = options['date']
+        interval      = options['interval']
+        show_all      = options['show_all']
+        bot_settings  = get_bot_settings()
+        TARGET_PTS    = float(options['target_pts'] if options['target_pts'] is not None else bot_settings.default_target)
+        SL_PTS        = float(options['sl_pts'] if options['sl_pts'] is not None else bot_settings.default_sl)
+        ENTRY_BUFFER  = float(options['buffer'] if options['buffer'] is not None else bot_settings.reversal_buffer)
+        TARGET_BUFFER = float(
+            options['target_buffer']
+            if options['target_buffer'] is not None
+            else (options['buffer'] if options['buffer'] is not None else bot_settings.target_buffer)
+        )
+        SL_BUFFER     = float(
+            options['sl_buffer']
+            if options['sl_buffer'] is not None
+            else (options['buffer'] if options['buffer'] is not None else bot_settings.sl_buffer)
+        )
 
         try:
             selected_date = datetime.strptime(date_str, '%Y-%m-%d').date()
@@ -51,7 +65,10 @@ class Command(BaseCommand):
         day_end   = timezone.make_aware(datetime.combine(selected_date, dt_time.max))
 
         self.stdout.write("\n" + "═"*65)
-        self.stdout.write(f"  📊 BACKTEST: {symbol}  |  Date: {date_str}  |  Buffer: {BUFFER}")
+        self.stdout.write(
+            f"  📊 BACKTEST: {symbol}  |  Date: {date_str}  |  "
+            f"EntryBuf: {ENTRY_BUFFER}  TgtBuf: {TARGET_BUFFER}  SLBuf: {SL_BUFFER}"
+        )
         self.stdout.write("═"*65)
 
         # ──────────────────────────────────────────────
@@ -243,26 +260,22 @@ class Command(BaseCommand):
             if open_trade:
                 entry  = open_trade['entry_spot']
                 ttype  = open_trade['type']
-                target = open_trade.get('target')
-                sl     = open_trade.get('sl')
-
+                eff_target, eff_sl = compute_buffered_exit_levels(
+                    ttype,
+                    entry,
+                    open_trade.get('target'),
+                    open_trade.get('sl'),
+                    TARGET_PTS,
+                    SL_PTS,
+                    TARGET_BUFFER,
+                    SL_BUFFER,
+                )
                 if ttype == 'PUT':
-                    if not target: target = entry - TARGET_PTS
-                    if not sl:     sl     = entry + SL_PTS
-                    if sl <= entry:
-                        sl = entry + SL_PTS
-                        warnings.append(f"⚠️  {tick_time.strftime('%H:%M')} PUT SL safety override: SL था {sl:.0f} (entry से छोटा)")
-                    hit_target = spot <= (target + BUFFER)
-                    hit_sl     = spot >= (sl - BUFFER)
-
-                elif ttype == 'CALL':
-                    if not target: target = entry + TARGET_PTS
-                    if not sl:     sl     = entry - SL_PTS
-                    if sl >= entry:
-                        sl = entry - SL_PTS
-                        warnings.append(f"⚠️  {tick_time.strftime('%H:%M')} CALL SL safety override: SL था {sl:.0f} (entry से बड़ा)")
-                    hit_target = spot >= (target - BUFFER)
-                    hit_sl     = spot <= (sl + BUFFER)
+                    hit_target = spot <= eff_target
+                    hit_sl     = spot >= eff_sl
+                else:
+                    hit_target = spot >= eff_target
+                    hit_sl     = spot <= eff_sl
 
                 if hit_target or hit_sl:
                     pnl = (spot - entry) if ttype == 'CALL' else (entry - spot)
@@ -316,7 +329,7 @@ class Command(BaseCommand):
                         self.stdout.write(f"    ↳ S REPEAT SHIFT → {eff_sup}")
 
             # R Entry (PUT)
-            if not r_paused and r_level and spot >= r_level:
+            if not r_paused and r_level and spot >= (r_level - ENTRY_BUFFER):
                 r_target_val = get_rev_val_at_time(tick_time, eff_res - step, 'CE')
                 r_sl_val     = get_rev_val_at_time(tick_time, eff_res + step, 'CE')
                 open_trade = {
@@ -331,7 +344,7 @@ class Command(BaseCommand):
                 )
 
             # S Entry (CALL)
-            elif not s_paused and s_level and spot <= s_level:
+            elif not s_paused and s_level and spot <= (s_level + ENTRY_BUFFER):
                 s_target_val = get_rev_val_at_time(tick_time, eff_sup + step, 'PE')
                 s_sl_val     = get_rev_val_at_time(tick_time, eff_sup - step, 'PE')
                 open_trade = {

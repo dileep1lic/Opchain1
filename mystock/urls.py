@@ -90,10 +90,13 @@ urlpatterns = [
 
     path("chart/",         views.chart_view,   name="chart"),        # मुख्य chart page
     path("api/candle/",    views.candle_api,    name="candle_api"),   # AJAX JSON data
+    path("api/option-candle/", views.option_candle_api, name="option_candle_api"),  # 🟢 Option Contract Candle API (Upstox)
+    path("api/fast-option-ltp/", views.fast_option_ltp_api, name="fast_option_ltp_api"),  # ⚡ 0-DB Fast Live Option LTP (Cache)
     path("api/reversal-lines/", views.reversal_lines_api, name="reversal_lines_api"),  # 🔴 Live Reversal Lines only
     path("api/symbols/",   views.symbol_search, name="symbol_search"),# Autocomplete
 
     path('dashboard-chart/', views.dashboard_chart_view, name='dashboard_chart'),
+    path('synced-chart/', views.synced_chart_view, name='synced_chart'),
 
     # लाइव पेपर ट्रेड्स देखने के लिए नया URL:
     path('live-trades/', views.live_trades_view, name='live_trades'),

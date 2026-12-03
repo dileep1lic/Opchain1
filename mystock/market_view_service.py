@@ -3,7 +3,7 @@ from datetime import timedelta
 import json
 import logging
 from django.core.cache import cache
-from .models import market_view
+from mystock.models import market_view
 
 _log = logging.getLogger(__name__)
 
@@ -276,7 +276,8 @@ def relative_market_view(symbol, expiry_date, current_timestamp,
             'ltt_index',
             'resistance_strike', 'resistance_status', 'resistance_status_strike',
             'support_strike', 'support_status', 'support_status_strike',
-            'resistance_view', 'support_view', 'final_view'
+            'resistance_view', 'support_view', 'final_view',
+            'resistance_shifting_status', 'support_shifting_status'
         ).first()
         # Validate: must be same IST date (8-hour range already enforced above)
         if prev_obj and _ltt_to_ist_date(prev_obj['ltt_index']) != current_date:
@@ -284,6 +285,40 @@ def relative_market_view(symbol, expiry_date, current_timestamp,
         prev = prev_obj
 
     view_map = {"WTT": "BULLISH", "WTB": "BEARISH"}
+
+    prev_r_shifted = bool(prev.get('resistance_is_shifted', False)) if prev else False
+    prev_s_shifted = bool(prev.get('support_is_shifted', False)) if prev else False
+
+    # DB fallback check for shifting if boolean was not cached
+    if prev and not prev_r_shifted:
+        pr_shift = str(prev.get('resistance_shifting_status') or '')
+        if "SHIFTED" in pr_shift.upper():
+            prev_r_shifted = True
+        elif pr_shift == "Continue":
+            last_r_evt = market_view.objects.filter(
+                underlyingAsset=symbol,
+                expiryDate=expiry_date,
+                ltt_index__range=(from_ltt, current_timestamp)
+            ).exclude(
+                resistance_shifting_status__in=['Continue', None, '']
+            ).order_by('-ltt_index').values_list('resistance_shifting_status', flat=True).first()
+            if last_r_evt and "SHIFTED" in last_r_evt.upper():
+                prev_r_shifted = True
+
+    if prev and not prev_s_shifted:
+        ps_shift = str(prev.get('support_shifting_status') or '')
+        if "SHIFTED" in ps_shift.upper():
+            prev_s_shifted = True
+        elif ps_shift == "Continue":
+            last_s_evt = market_view.objects.filter(
+                underlyingAsset=symbol,
+                expiryDate=expiry_date,
+                ltt_index__range=(from_ltt, current_timestamp)
+            ).exclude(
+                support_shifting_status__in=['Continue', None, '']
+            ).order_by('-ltt_index').values_list('support_shifting_status', flat=True).first()
+            if last_s_evt and "SHIFTED" in last_s_evt.upper():
+                prev_s_shifted = True
 
     if prev:
         res_shift, res_view = determine_shifting(prev, r_strike, r_status, r_status_strike, "resistance")
@@ -296,35 +331,35 @@ def relative_market_view(symbol, expiry_date, current_timestamp,
         res_view  = view_map.get(r_status, "STRONG")
         sup_view  = view_map.get(s_status, "STRONG")
 
-    return res_shift, res_view, sup_shift, sup_view, _resolve_final_view(res_view, sup_view)
+    if "SHIFTED" in res_shift.upper():
+        res_is_shifted = True
+    elif res_shift == "Continue":
+        res_is_shifted = prev_r_shifted
+    else:
+        res_is_shifted = False
+
+    if "SHIFTED" in sup_shift.upper():
+        sup_is_shifted = True
+    elif sup_shift == "Continue":
+        sup_is_shifted = prev_s_shifted
+    else:
+        sup_is_shifted = False
+
+    return res_shift, res_view, sup_shift, sup_view, _resolve_final_view(res_view, sup_view), res_is_shifted, sup_is_shifted
 
 # ── Main entry point ──────────────────────────────────────────────────────────
-def process_market_view(symbol, underlying_key, expiry_date, oc_data, spot):
+# ── Main entry point ──────────────────────────────────────────────────────────
+def process_market_view(symbol, underlying_key, expiry_date, oc_data, spot=None):
     """
     Main entry point for market view calculations.
-    Replaces the old dataframe approach with direct dictionary processing.
+    Supports pandas DataFrame, list of records, or direct dictionary oc_data.
     """
+    if spot is None and hasattr(oc_data, 'empty') and not oc_data.empty and 'Spot_Price' in oc_data.columns:
+        spot = float(oc_data['Spot_Price'].iloc[0])
+
     if spot is None:
         return None
-        
-    # Extract ltt from INDEX if available
-    ltt_ms = oc_data.get("INDEX", {}).get("ltt")
-    if ltt_ms:
-        try:
-            current_timestamp = int(ltt_ms)
-        except (TypeError, ValueError):
-            import time
-            current_timestamp = int(time.time() * 1000)
-    else:
-        import time
-        current_timestamp = int(time.time() * 1000)
-        
-    strikes = sorted(k for k in oc_data if k != "INDEX" and isinstance(k, (int, float)))
-    if not strikes:
-        return None
 
-    spd = get_strike_diff(strikes)
-    
     # Helper for casting
     def _num(v):
         try:
@@ -332,22 +367,92 @@ def process_market_view(symbol, underlying_key, expiry_date, oc_data, spot):
         except (TypeError, ValueError):
             return None
 
-    # Build list of dicts for peak finding
     ed_list = []
-    for strike in strikes:
-        data = oc_data[strike]
-        ce = data.get("CE", {})
-        pe = data.get("PE", {})
-        
-        ed_list.append({
-            'strikePrice': strike,
-            'call_oi': _num(ce.get("oi")),
-            'call_cvol': _num(ce.get("vtt")), # Using vtt
-            'put_oi': _num(pe.get("oi")),
-            'put_cvol': _num(pe.get("vtt")),
-            'call_reversal': _num(ce.get("call_reversal")),
-            'put_reversal': _num(pe.get("put_reversal"))
-        })
+    current_timestamp = int(datetime.datetime.now().timestamp() * 1000)
+
+    # 1. Pandas DataFrame
+    if hasattr(oc_data, 'iterrows'):
+        if 'Time' in oc_data.columns and not oc_data.empty:
+            t_val = oc_data['Time'].iloc[0]
+            if hasattr(t_val, 'timestamp'):
+                current_timestamp = int(t_val.timestamp() * 1000)
+
+        for _, row in oc_data.iterrows():
+            strike = _num(row.get('Strike_Price'))
+            if strike is None:
+                continue
+            ed_list.append({
+                'strikePrice': strike,
+                'call_oi': _num(row.get('CE_OI')),
+                'call_cvol': _num(row.get('CE_Volume')),
+                'put_oi': _num(row.get('PE_OI')),
+                'put_cvol': _num(row.get('PE_Volume')),
+                'call_reversal': _num(row.get('Reversl_Ce')),
+                'put_reversal': _num(row.get('Reversl_Pe'))
+            })
+        strikes = sorted(d['strikePrice'] for d in ed_list)
+        if not strikes:
+            return None
+        spd = get_strike_diff(strikes)
+
+    # 2. List of dict records
+    elif isinstance(oc_data, list):
+        for row in oc_data:
+            strike = _num(row.get('Strike_Price', row.get('strikePrice')))
+            if strike is None:
+                continue
+            ed_list.append({
+                'strikePrice': strike,
+                'call_oi': _num(row.get('CE_OI', row.get('call_oi'))),
+                'call_cvol': _num(row.get('CE_Volume', row.get('call_cvol'))),
+                'put_oi': _num(row.get('PE_OI', row.get('put_oi'))),
+                'put_cvol': _num(row.get('PE_Volume', row.get('put_cvol'))),
+                'call_reversal': _num(row.get('Reversl_Ce', row.get('call_reversal'))),
+                'put_reversal': _num(row.get('Reversl_Pe', row.get('put_reversal')))
+            })
+        strikes = sorted(d['strikePrice'] for d in ed_list)
+        if not strikes:
+            return None
+        spd = get_strike_diff(strikes)
+
+    # 3. Dict of strikes {strike: {'CE': {...}, 'PE': {...}}}
+    elif isinstance(oc_data, dict):
+        ltt_ms = oc_data.get("INDEX", {}).get("ltt")
+        if ltt_ms:
+            try:
+                current_timestamp = int(ltt_ms)
+            except (TypeError, ValueError):
+                pass
+
+        strikes = sorted(k for k in oc_data if k != "INDEX" and isinstance(k, (int, float)))
+        if not strikes:
+            return None
+
+        spd = get_strike_diff(strikes)
+
+        for strike in strikes:
+            data = oc_data[strike]
+            ce = data.get("CE", {})
+            pe = data.get("PE", {})
+
+            ed_list.append({
+                'strikePrice': strike,
+                'call_oi': _num(ce.get("oi")),
+                'call_cvol': _num(ce.get("vtt", ce.get("volume"))),
+                'put_oi': _num(pe.get("oi")),
+                'put_cvol': _num(pe.get("vtt", pe.get("volume"))),
+                'call_reversal': _num(ce.get("call_reversal")),
+                'put_reversal': _num(pe.get("put_reversal"))
+            })
+    else:
+        return None
+
+    # Parse expiry_date if string
+    if isinstance(expiry_date, str):
+        try:
+            expiry_date = datetime.date.fromisoformat(expiry_date)
+        except Exception:
+            pass
 
     # OI & Volume peaks
     h_ce_oi,  s_ce_oi,  ce_oi_st  = _get_highest_and_status(ed_list, 'call_oi')
@@ -366,8 +471,36 @@ def process_market_view(symbol, underlying_key, expiry_date, oc_data, spot):
     pe_oi_at  = s_pe_oi['strikePrice']  if s_pe_oi  is not None else None
     pe_vol_at = s_pe_vol['strikePrice'] if s_pe_vol is not None else None
 
+    # Calculate percentage for WTB / WTT
+    ce_oi_pct = round((s_ce_oi['call_oi'] / h_ce_oi['call_oi']) * 100, 1) if (s_ce_oi and h_ce_oi and h_ce_oi.get('call_oi')) else 0.0
+    ce_vol_pct = round((s_ce_vol['call_cvol'] / h_ce_vol['call_cvol']) * 100, 1) if (s_ce_vol and h_ce_vol and h_ce_vol.get('call_cvol')) else 0.0
+    pe_oi_pct = round((s_pe_oi['put_oi'] / h_pe_oi['put_oi']) * 100, 1) if (s_pe_oi and h_pe_oi and h_pe_oi.get('put_oi')) else 0.0
+    pe_vol_pct = round((s_pe_vol['put_cvol'] / h_pe_vol['put_cvol']) * 100, 1) if (s_pe_vol and h_pe_vol and h_pe_vol.get('put_cvol')) else 0.0
+
+    r_pct = 0.0
+    if r_status in ('WTB', 'WTT'):
+        if ce_vol_st == r_status and ce_oi_st == r_status:
+            r_pct = max(ce_vol_pct, ce_oi_pct)
+        elif ce_vol_st == r_status:
+            r_pct = ce_vol_pct
+        elif ce_oi_st == r_status:
+            r_pct = ce_oi_pct
+        else:
+            r_pct = max(ce_vol_pct, ce_oi_pct)
+
+    s_pct = 0.0
+    if s_status in ('WTB', 'WTT'):
+        if pe_vol_st == s_status and pe_oi_st == s_status:
+            s_pct = max(pe_vol_pct, pe_oi_pct)
+        elif pe_vol_st == s_status:
+            s_pct = pe_vol_pct
+        elif pe_oi_st == s_status:
+            s_pct = pe_oi_pct
+        else:
+            s_pct = max(pe_vol_pct, pe_oi_pct)
+
     # Relative market view
-    res_shift, res_view, sup_shift, sup_view, final_view = relative_market_view(
+    res_shift, res_view, sup_shift, sup_view, final_view, res_is_shifted, sup_is_shifted = relative_market_view(
         symbol, expiry_date, current_timestamp,
         r_strike, r_status, r_status_strike,
         s_strike, s_status, s_status_strike)
@@ -536,7 +669,11 @@ def process_market_view(symbol, underlying_key, expiry_date, oc_data, spot):
 
         return safe_top, risky_top, safe_bot, risky_bot, scenario_no
 
-    safe_top, risky_top, safe_bot, risky_bot, scenario_no = get_range_boundary(r_status, res_view, r_strike, r_status_strike, s_status, sup_view, s_strike, s_status_strike, step=50)
+    safe_top, risky_top, safe_bot, risky_bot, scenario_no = get_range_boundary(
+        r_status, res_view, r_strike, r_status_strike,
+        s_status, sup_view, s_strike, s_status_strike,
+        step=spd if spd else 50
+    )
     
 
     def _rev(strike, col):
@@ -566,6 +703,7 @@ def process_market_view(symbol, underlying_key, expiry_date, oc_data, spot):
         resistance_strike=r_strike,       
         resistance_status=r_status,
         resistance_status_strike=r_status_strike,
+        resistance_percent=r_pct,
 
         support_oi_strike=h_pe_oi['strikePrice'] if h_pe_oi else 0,      
         support_vol_strike=h_pe_vol['strikePrice'] if h_pe_vol else 0,
@@ -577,9 +715,12 @@ def process_market_view(symbol, underlying_key, expiry_date, oc_data, spot):
         support_strike=s_strike,          
         support_status=s_status,
         support_status_strike=s_status_strike,
+        support_percent=s_pct,
 
         resistance_shifting_status=res_shift,          
         support_shifting_status=sup_shift,
+        resistance_is_shifted=res_is_shifted,
+        support_is_shifted=sup_is_shifted,
 
         resistance_view=res_view,         
         support_view=sup_view,         
@@ -602,19 +743,43 @@ def process_market_view(symbol, underlying_key, expiry_date, oc_data, spot):
 import asyncio
 from asgiref.sync import sync_to_async
 
-def _save_market_view_sync(payload, symbol, expiry_date):
+def _save_market_view_sync(payload, symbol, expiry_date, save_db=True):
     """Saves to DB and Cache synchronously."""
     try:
-        # Create without auto fields
-        market_view.objects.create(**payload)
+        # Create without auto fields only if save_db is True
+        if save_db:
+            db_payload = {k: v for k, v in payload.items() if k not in ('resistance_is_shifted', 'support_is_shifted', 'resistance_percent', 'support_percent')}
+            market_view.objects.create(**db_payload)
         
         # Make a copy for cache because Django might add internal state
         cache_payload = make_json_safe(payload)
+        sym_upper = symbol.upper()
         cache_key = f'prev_market_view_entry_{symbol}_{expiry_date}'
         cache.set(cache_key, cache_payload, timeout=_CACHE_TIMEOUT)
+        cache.set(f'market_view_{sym_upper}', cache_payload, timeout=_CACHE_TIMEOUT)
+        cache.set(f'prev_market_view_entry_{sym_upper}', cache_payload, timeout=_CACHE_TIMEOUT)
     except Exception as e:
         _log.error(f"Error saving market view: {e}")
 
-async def async_save_market_view(payload, symbol, expiry_date):
+async def async_save_market_view(payload, symbol, expiry_date, save_db=True):
     """Wrapper to run the DB/Cache save asynchronously."""
-    await sync_to_async(_save_market_view_sync)(payload, symbol, expiry_date)
+    await sync_to_async(_save_market_view_sync, thread_sensitive=True)(payload, symbol, expiry_date, save_db)
+
+def process_and_save_market_view(symbol, underlying_key, expiry_date, oc_data, spot=None, save_db=True):
+    """Processes market view and saves to DB and Cache synchronously."""
+    payload = process_market_view(symbol, underlying_key, expiry_date, oc_data, spot)
+    if payload:
+        _save_market_view_sync(payload, symbol, expiry_date, save_db=save_db)
+    return payload
+
+async def async_process_and_save_market_view(symbol, underlying_key, expiry_date, oc_data, spot=None, save_db=True):
+    """Async wrapper to process and save market view safely from async loops."""
+    return await sync_to_async(process_and_save_market_view, thread_sensitive=True)(
+        symbol, underlying_key, expiry_date, oc_data, spot, save_db
+    )
+
+async def async_process_market_view(symbol, underlying_key, expiry_date, oc_data, spot=None):
+    """Async wrapper to process market view safely without saving."""
+    return await sync_to_async(process_market_view, thread_sensitive=True)(
+        symbol, underlying_key, expiry_date, oc_data, spot
+    )

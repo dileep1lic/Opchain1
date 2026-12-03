@@ -122,19 +122,49 @@
   .logo span { font-size: 12px; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
 
   .filter-form {
-    display: flex; align-items: center; gap: 12px; background: var(--surface);
-    padding: 10px 16px; border-radius: 12px; border: 1px solid var(--border); flex-wrap: wrap;
+    display: flex; flex-direction: column; gap: 12px; background: var(--surface);
+    padding: 14px 18px; border-radius: 14px; border: 1px solid var(--border);
     width: 100%;
+  }
+  .filter-row {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap; width: 100%;
+  }
+  .filter-group {
+    display: flex; align-items: center; gap: 6px;
   }
   .filter-input {
     background: var(--card); border: 1px solid var(--border); color: var(--text);
-    padding: 8px 12px; border-radius: 8px; font-family: 'JetBrains Mono'; outline: none;
+    padding: 7px 11px; border-radius: 8px; font-family: 'JetBrains Mono'; outline: none; font-size: 12px;
   }
   .filter-input:focus { border-color: var(--accent); }
-  .filter-label { font-size: 12px; color: var(--muted); font-weight: bold; margin-right: 4px; }
+  .filter-label { font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
   input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.6); }
-  .btn-submit { background: var(--accent); color: white; border: none; padding: 8px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; margin-left: auto; }
-  .btn-submit:hover { opacity: 0.85; }
+  .btn-submit {
+    background: var(--accent); color: white; border: none; padding: 8px 16px; border-radius: 8px;
+    cursor: pointer; font-weight: 600; font-family: 'Syne', sans-serif; font-size: 12px;
+    display: inline-flex; align-items: center; gap: 6px; transition: all 0.2s;
+  }
+  .btn-submit:hover { opacity: 0.85; transform: translateY(-1px); }
+  .btn-reset {
+    background: transparent; color: var(--muted); border: 1px solid var(--border);
+    padding: 7px 12px; border-radius: 8px; cursor: pointer; font-weight: 600;
+    text-decoration: none; font-size: 12px; font-family: 'Syne', sans-serif;
+    display: inline-flex; align-items: center; gap: 4px; transition: all 0.2s;
+  }
+  .btn-reset:hover { color: var(--red); border-color: var(--red); background: var(--red-bg); }
+  .filter-pills {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 10px;
+    border-top: 1px dashed var(--border); font-size: 11px;
+  }
+  .pills-label { color: var(--muted); font-weight: 700; text-transform: uppercase; font-size: 10px; letter-spacing: 0.5px; margin-right: 2px; }
+  .pill-btn {
+    background: var(--card); color: var(--muted); border: 1px solid var(--border);
+    padding: 4px 10px; border-radius: 6px; font-size: 11px; font-family: 'Syne', sans-serif;
+    cursor: pointer; transition: all 0.2s; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .pill-btn:hover, .pill-btn.active {
+    color: var(--text); border-color: var(--accent); background: rgba(124, 111, 255, 0.12);
+  }
 
   /* Stats Grid */
   .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 30px; }
@@ -148,8 +178,37 @@
   thead { background: var(--card); color: var(--muted); text-transform: uppercase; font-size: 10px; }
   th, td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
   tbody tr { animation: fadeUp 0.3s ease both; }
-  tbody tr:hover { background: rgba(255,255,255,0.02); }
   tbody tr:last-child td { border-bottom: none; }
+
+  /* Sortable Headers */
+  th.sortable {
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.15s, color 0.15s;
+  }
+  th.sortable:hover {
+    background: rgba(124, 111, 255, 0.12);
+    color: var(--text);
+  }
+  .sort-icon {
+    font-size: 11px;
+    color: var(--muted);
+    margin-left: 4px;
+    opacity: 0.5;
+    transition: opacity 0.2s, color 0.2s;
+  }
+  th.sortable:hover .sort-icon {
+    opacity: 1;
+    color: var(--accent);
+  }
+  th.sortable.sorted-asc .sort-icon {
+    opacity: 1;
+    color: var(--accent);
+  }
+  th.sortable.sorted-desc .sort-icon {
+    opacity: 1;
+    color: var(--accent);
+  }
 
   /* Badges */
   .badge { padding: 4px 10px; border-radius: 6px; font-size: 10px; font-weight: 600; text-transform: uppercase; }
@@ -267,28 +326,96 @@
     </div>
   </div>
 
-  <form method="GET" class="filter-form">
-    <div>
-      <label class="filter-label">Symbol:</label>
-      <select name="symbol" class="filter-input">
-        <option value="ALL" {% if selected_symbol == 'ALL' %}selected{% endif %}>सभी (All)</option>
-        {% for sym in unique_symbols %}
-          <option value="{{ sym }}" {% if selected_symbol == sym %}selected{% endif %}>{{ sym }}</option>
-        {% endfor %}
-      </select>
+  <form method="GET" class="filter-form" id="trade-filter-form">
+    <div class="filter-row">
+      <!-- Symbol -->
+      <div class="filter-group">
+        <label class="filter-label">Symbol:</label>
+        <select name="symbol" class="filter-input">
+          <option value="ALL" {% if selected_symbol == 'ALL' %}selected{% endif %}>सभी (All)</option>
+          {% for sym in unique_symbols %}
+            <option value="{{ sym }}" {% if selected_symbol == sym %}selected{% endif %}>{{ sym }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <!-- Case Number -->
+      <div class="filter-group">
+        <label class="filter-label">Case No:</label>
+        <select name="case" class="filter-input">
+          <option value="ALL" {% if selected_case == 'ALL' %}selected{% endif %}>सभी Cases</option>
+          {% for c in unique_cases %}
+            <option value="{{ c }}" {% if selected_case == c|stringformat:"s" %}selected{% endif %}>Case {{ c }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <!-- Result Filter -->
+      <div class="filter-group">
+        <label class="filter-label">Result:</label>
+        <select name="result" class="filter-input">
+          <option value="ALL" {% if selected_result == 'ALL' %}selected{% endif %}>सभी Results</option>
+          <option value="TARGET" {% if selected_result == 'TARGET' %}selected{% endif %}>Target ✅</option>
+          <option value="SL" {% if selected_result == 'SL' %}selected{% endif %}>Stop Loss ❌</option>
+          <option value="OPEN" {% if selected_result == 'OPEN' %}selected{% endif %}>Open ⏳</option>
+          <option value="CLOSED" {% if selected_result == 'CLOSED' %}selected{% endif %}>Closed</option>
+        </select>
+      </div>
+
+      <!-- Type Filter -->
+      <div class="filter-group">
+        <label class="filter-label">Type:</label>
+        <select name="type" class="filter-input">
+          <option value="ALL" {% if selected_type == 'ALL' %}selected{% endif %}>CALL & PUT</option>
+          <option value="CALL" {% if selected_type == 'CALL' %}selected{% endif %}>CALL 🟢</option>
+          <option value="PUT" {% if selected_type == 'PUT' %}selected{% endif %}>PUT 🔴</option>
+        </select>
+      </div>
+
+      <!-- From Date -->
+      <div class="filter-group">
+        <label class="filter-label">From:</label>
+        <input type="date" name="start_date" value="{% if start_date %}{{ start_date|date:'Y-m-d' }}{% endif %}" class="filter-input" id="input-start-date">
+      </div>
+
+      <!-- To Date -->
+      <div class="filter-group">
+        <label class="filter-label">To:</label>
+        <input type="date" name="end_date" value="{% if end_date %}{{ end_date|date:'Y-m-d' }}{% endif %}" class="filter-input" id="input-end-date">
+      </div>
+
+      <!-- Sort By -->
+      <div class="filter-group">
+        <label class="filter-label">Sort:</label>
+        <select name="sort" class="filter-input" onchange="this.form.submit()">
+          <option value="time_desc" {% if selected_sort == 'time_desc' %}selected{% endif %}>🕒 समय (नया पहले)</option>
+          <option value="time_asc" {% if selected_sort == 'time_asc' %}selected{% endif %}>🕒 समय (पुराना पहले)</option>
+          <option value="pnl_desc" {% if selected_sort == 'pnl_desc' %}selected{% endif %}>💰 PnL (ज्यादा प्रॉफिट)</option>
+          <option value="pnl_asc" {% if selected_sort == 'pnl_asc' %}selected{% endif %}>🔻 PnL (ज्यादा नुकसान)</option>
+          <option value="case_asc" {% if selected_sort == 'case_asc' %}selected{% endif %}>🔢 Case (1 → 41)</option>
+          <option value="case_desc" {% if selected_sort == 'case_desc' %}selected{% endif %}>🔢 Case (41 → 1)</option>
+          <option value="result_asc" {% if selected_sort == 'result_asc' %}selected{% endif %}>🎯 Result (Target/SL)</option>
+          <option value="symbol_asc" {% if selected_sort == 'symbol_asc' %}selected{% endif %}>🔤 Symbol (A-Z)</option>
+        </select>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:8px; margin-left:auto;">
+        <button type="submit" class="btn-submit">एनालाइज़ करें ↗</button>
+        <a href="{% url 'trade_journal' %}" class="btn-reset" title="फ़िल्टर रीसेट करें">रीसेट ↻</a>
+      </div>
     </div>
 
-    <div>
-      <label class="filter-label">From:</label>
-      <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" class="filter-input" id="input-start-date">
+    <!-- Quick Presets -->
+    <div class="filter-pills">
+      <span class="pills-label">⚡ क्विक फ़िल्टर:</span>
+      <a href="{% url 'trade_journal' %}?preset=today" class="pill-btn {% if selected_preset == 'today' %}active{% endif %}">📅 आज</a>
+      <a href="{% url 'trade_journal' %}?preset=yesterday" class="pill-btn {% if selected_preset == 'yesterday' %}active{% endif %}">⏮️ कल</a>
+      <a href="{% url 'trade_journal' %}?preset=week" class="pill-btn {% if selected_preset == 'week' %}active{% endif %}">🗓️ पिछले 7 दिन</a>
+      <a href="{% url 'trade_journal' %}?preset=oct14" class="pill-btn {% if selected_preset == 'oct14' %}active{% endif %}">🚀 14 Oct से अब तक</a>
+      <a href="{% url 'trade_journal' %}?preset=all" class="pill-btn {% if selected_preset == 'all' %}active{% endif %}">🌐 सभी तारीखें</a>
+      <a href="{% url 'trade_journal' %}?preset=oct14&result=SL" class="pill-btn {% if selected_result == 'SL' %}active{% endif %}" style="color:var(--red);border-color:rgba(255,94,114,0.3);">❌ सिर्फ SL वाले ट्रेड्स</a>
+      <a href="{% url 'trade_journal' %}?preset=oct14&result=TARGET" class="pill-btn {% if selected_result == 'TARGET' %}active{% endif %}" style="color:var(--green);border-color:rgba(0,212,160,0.3);">✅ सिर्फ Target वाले ट्रेड्स</a>
     </div>
-
-    <div>
-      <label class="filter-label">To:</label>
-      <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" class="filter-input" id="input-end-date">
-    </div>
-
-    <button type="submit" class="btn-submit">एनालाइज़ करें ↗</button>
   </form>
 </header>
 
@@ -325,21 +452,68 @@
       </div>
     </div>
   </div>
-</div> <div class="table-wrap">
+  <div class="stat-card" style="border-color: rgba(0,212,160,0.3); background: linear-gradient(135deg, var(--surface), rgba(0,212,160,0.05));">
+    <div class="stat-label" style="color: var(--green);">🏆 Top Target Case</div>
+    {% if top_target_case %}
+      <div class="stat-val" style="color: var(--green);">C{{ top_target_case.scenario_no }}</div>
+      <div style="font-size: 11px; color: var(--muted); margin-top: 4px;">{{ top_target_case.cnt }} Target{% if top_target_case.cnt > 1 %}s{% endif %}</div>
+    {% else %}
+      <div class="stat-val" style="color: var(--muted); font-size: 18px;">—</div>
+      <div style="font-size: 11px; color: var(--muted); margin-top: 4px;">0 Target</div>
+    {% endif %}
+  </div>
+  <div class="stat-card" style="border-color: rgba(255,94,114,0.3); background: linear-gradient(135deg, var(--surface), rgba(255,94,114,0.05));">
+    <div class="stat-label" style="color: var(--red);">⚠️ Most SL Case</div>
+    {% if top_sl_case %}
+      <div class="stat-val" style="color: var(--red);">C{{ top_sl_case.scenario_no }}</div>
+      <div style="font-size: 11px; color: var(--muted); margin-top: 4px;">{{ top_sl_case.cnt }} SL{% if top_sl_case.cnt > 1 %}s{% endif %}</div>
+    {% else %}
+      <div class="stat-val" style="color: var(--green); font-size: 16px;">कोई SL नहीं 🎉</div>
+      <div style="font-size: 11px; color: var(--muted); margin-top: 4px;">0 Stop Loss</div>
+    {% endif %}
+  </div>
+</div>
+
+{% if case_summary %}
+<!-- Case-wise Performance Breakdown -->
+<div style="background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px 22px; margin-bottom: 24px;">
+  <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
+    <div style="display: flex; align-items: center; gap: 8px;">
+      <span style="font-size: 14px; font-weight: 700; color: #fff;">📊 Case-wise Analysis (Target vs SL)</span>
+      <span style="font-size: 11px; color: var(--muted); background: var(--card); padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border);">{{ case_summary|length }} Cases</span>
+    </div>
+    <span style="font-size: 11px; color: var(--muted);">किस केस में कितने Target और कितने SL लगे</span>
+  </div>
+  <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+    {% for c in case_summary %}
+    <div style="background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; min-width: 110px; text-align: center;
+      {% if c.scenario_no == top_target_case.scenario_no and top_target_case %}border-color: rgba(0,212,160,0.4); box-shadow: 0 0 10px rgba(0,212,160,0.1);{% endif %}
+      {% if c.scenario_no == top_sl_case.scenario_no and top_sl_case %}border-color: rgba(255,94,114,0.4); box-shadow: 0 0 10px rgba(255,94,114,0.1);{% endif %}">
+      <div style="font-size: 10px; color: var(--muted); font-weight: 600; letter-spacing: 0.5px;">CASE</div>
+      <div style="font-size: 18px; font-weight: 700; font-family: 'JetBrains Mono', monospace; color: var(--accent); margin: 2px 0;">C{{ c.scenario_no }}</div>
+      <div style="display: flex; gap: 6px; justify-content: center; margin-top: 6px;">
+        <span style="font-size: 10px; font-weight: 700; color: var(--green); background: var(--green-bg); padding: 2px 6px; border-radius: 4px;">✅ {{ c.targets }}</span>
+        <span style="font-size: 10px; font-weight: 700; color: var(--red); background: var(--red-bg); padding: 2px 6px; border-radius: 4px;">❌ {{ c.sl }}</span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %} <div class="table-wrap">
   <table id="trades-table">
     <thead>
       <tr>
-        <th>Date</th>
-        <th>Symbol</th>
-        <th>Type</th>
-        <th>Entry Time</th>
-        <th>Entry Spot</th>
+        <th class="sortable" onclick="sortTable(0, 'date')" title="Date से सॉर्ट करें">Date <span class="sort-icon">↕</span></th>
+        <th class="sortable" onclick="sortTable(1, 'str')" title="Symbol से सॉर्ट करें">Symbol <span class="sort-icon">↕</span></th>
+        <th class="sortable" onclick="sortTable(2, 'str')" title="Type से सॉर्ट करें">Type <span class="sort-icon">↕</span></th>
+        <th class="sortable" onclick="sortTable(3, 'time')" title="Entry Time से सॉर्ट करें">Entry Time <span class="sort-icon">↕</span></th>
+        <th class="sortable" onclick="sortTable(4, 'num')" title="Entry Spot से सॉर्ट करें">Entry Spot <span class="sort-icon">↕</span></th>
         <th>Trig</th>
         <th>Exit Time</th>
         <th>Exit Spot</th>
-        <th>Result</th>
-        <!-- <th style="text-align:right">PnL (pts)</th> -->
-         <th style="text-align:right">PnL (Pts & ₹)</th>
+        <th class="sortable" onclick="sortTable(8, 'str')" title="Result से सॉर्ट करें">Result <span class="sort-icon">↕</span></th>
+        <th class="sortable" onclick="sortTable(9, 'num')" title="Case No से सॉर्ट करें">Case <span class="sort-icon">↕</span></th>
+        <th class="sortable" style="text-align:right" onclick="sortTable(10, 'num')" title="PnL से सॉर्ट करें">PnL (Pts & ₹) <span class="sort-icon">↕</span></th>
       </tr>
     </thead>
     <tbody>
@@ -371,14 +545,15 @@
             {{ trade.result }}
           </span>
         </td>
-        <!-- <td class="pnl-cell" style="color: {% if trade.pnl > 0 %}var(--green){% elif trade.pnl < 0 %}var(--red){% else %}var(--muted){% endif %};">
-          {% if trade.result == 'SKIPPED' %}
-            <span class="text-muted" style="text-decoration:line-through;">{{ trade.pnl|floatformat:2 }}</span>
+        <td>
+          {% if trade.scenario_no != None %}
+            <span style="font-size:11px;font-weight:700;color:{% if trade.result == 'SL' %}var(--red){% else %}var(--accent){% endif %};background:{% if trade.result == 'SL' %}var(--red-bg){% else %}rgba(124,111,255,0.1){% endif %};padding:3px 8px;border-radius:5px;border:1px solid {% if trade.result == 'SL' %}rgba(255,94,114,0.3){% else %}rgba(124,111,255,0.3){% endif %};">
+              C{{ trade.scenario_no }}
+            </span>
           {% else %}
-            {% if trade.pnl > 0 %}+{% endif %}{{ trade.pnl|floatformat:2 }}
+            <span class="text-muted" style="font-size:11px;">—</span>
           {% endif %}
-        </td> -->
-        </div>
+        </td>
         <td class="pnl-cell">
           {% if trade.result == 'SKIPPED' %}
             <div style="color: var(--muted); text-decoration: line-through;">{{ trade.pnl|floatformat:2 }} pts</div>
@@ -389,13 +564,12 @@
             <div style="font-size: 11px; color: var(--muted); font-weight: normal; margin-top: 3px;">
               {% if trade.pnl_rupees > 0 %}+{% endif %}₹{{ trade.pnl_rupees|floatformat:2|default:"0.00" }}
             </div>
-            </div>
           {% endif %}
         </td>
       </tr>
       {% empty %}
       <tr>
-        <td colspan="10" class="empty-state">इस फ़िल्टर के लिए कोई डेटा नहीं मिला।</td>
+        <td colspan="11" class="empty-state">इस फ़िल्टर के लिए कोई डेटा नहीं मिला।</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -504,14 +678,14 @@
         const rows = [];
         document.querySelectorAll('#trades-table tbody tr').forEach(tr => {
           const tds = tr.querySelectorAll('td');
-          if (tds.length < 10) return; // skip empty state row
+          if (tds.length < 11) return; // skip empty state row
           
           const cells = Array.from(tds).map((td, index) => {
             // 1. ₹ सिंबल को 'Rs.' से बदलें क्योंकि jsPDF ₹ सपोर्ट नहीं करता
             let text = td.textContent.trim().replace(/\s+/g, ' ').replace(/₹/g, 'Rs. ');
             
-            // 2. PnL कॉलम (इंडेक्स 9) में Points और Rs. के बीच लाइन ब्रेक (\n) लगाएँ
-            if (index === 9) {
+            // 2. PnL कॉलम (इंडेक्स 10) में Points और Rs. के बीच लाइन ब्रेक (\n) लगाएँ
+            if (index === 10) {
               text = text.replace('pts +Rs.', 'pts \n+Rs.')
                          .replace('pts -Rs.', 'pts \n-Rs.')
                          .replace('pts Rs.', 'pts \nRs.');
@@ -524,15 +698,14 @@
         // ── AutoTable ──
         doc.autoTable({
           startY: 52,
-          // head: [['Date','Symbol','Type','Entry Time','Entry Spot','Trig','Exit Time','Exit Spot','Result','PnL (pts)']],
-          head: [['Date','Symbol','Type','Entry Time','Entry Spot','Trig','Exit Time','Exit Spot','Result','PnL (Pts & ₹)']],
+          head: [['Date','Symbol','Type','Entry Time','Entry Spot','Trig','Exit Time','Exit Spot','Result','Case','PnL (Pts & ₹)']],
           body: rows,
           theme: 'plain',
           styles: {
             font: 'courier',
-            fontSize: 8,
+            fontSize: 7.5,
             textColor: [200, 202, 215],
-            cellPadding: { top: 3.5, bottom: 3.5, left: 4, right: 4 },
+            cellPadding: { top: 3.5, bottom: 3.5, left: 3, right: 3 },
             lineColor: [37, 40, 54],
             lineWidth: 0.3,
           },
@@ -551,17 +724,11 @@
             fillColor: [13, 15, 20],
           },
           columnStyles: {
-            9: { halign: 'right', fontStyle: 'bold' }
+            10: { halign: 'right', fontStyle: 'bold' }
           },
           // Color PnL column dynamically
           didParseCell: function(data) {
-            // if (data.section === 'body' && data.column.index === 9) {
-            //   const val = parseFloat(data.cell.raw.replace(/[^0-9.\-]/g, ''));
-            //   if (!isNaN(val)) {
-            //     data.cell.styles.textColor = val > 0 ? [0,212,160] : val < 0 ? [255,94,114] : [107,112,144];
-            //   }
-            // }
-            if (data.section === 'body' && data.column.index === 9) {
+            if (data.section === 'body' && data.column.index === 10) {
               const textVal = data.cell.raw;
               if (textVal.includes('+')) {
                 data.cell.styles.textColor = [0,212,160]; // Green
@@ -570,6 +737,11 @@
               } else {
                 data.cell.styles.textColor = [107,112,144]; // Grey
               }
+            }
+            if (data.section === 'body' && data.column.index === 9) {
+              // Case column
+              data.cell.styles.fontStyle = 'bold';
+              data.cell.styles.textColor = [124, 111, 255];
             }
             if (data.section === 'body' && data.column.index === 8) {
               const v = data.cell.raw.trim().toUpperCase();
@@ -612,6 +784,64 @@
       btn.classList.remove('loading');
       btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> PDF Download`;
     }, 100);
+  }
+
+  // ── Table Column Sorting ──
+  let sortState = { col: -1, dir: 'asc' };
+
+  function sortTable(colIdx, type) {
+    const table = document.getElementById('trades-table');
+    if (!table) return;
+    const tbody = table.querySelector('tbody');
+    const rows = Array.from(tbody.querySelectorAll('tr')).filter(r => !r.querySelector('.empty-state'));
+    if (rows.length <= 1) return;
+
+    if (sortState.col === colIdx) {
+      sortState.dir = sortState.dir === 'asc' ? 'desc' : 'asc';
+    } else {
+      sortState.col = colIdx;
+      // Default to descending for PnL, Date, Time, Case; ascending for Symbol, Type, Result
+      sortState.dir = (colIdx === 10 || colIdx === 0 || colIdx === 3 || colIdx === 9) ? 'desc' : 'asc';
+    }
+
+    // Update icons
+    table.querySelectorAll('th.sortable').forEach(th => {
+      th.classList.remove('sorted-asc', 'sorted-desc');
+      const icon = th.querySelector('.sort-icon');
+      if (icon) icon.textContent = '↕';
+    });
+
+    const activeTh = table.querySelectorAll('thead tr th')[colIdx];
+    if (activeTh && activeTh.classList.contains('sortable')) {
+      activeTh.classList.add(sortState.dir === 'asc' ? 'sorted-asc' : 'sorted-desc');
+      const icon = activeTh.querySelector('.sort-icon');
+      if (icon) icon.textContent = sortState.dir === 'asc' ? '▲' : '▼';
+    }
+
+    function extractVal(tr) {
+      const td = tr.children[colIdx];
+      if (!td) return '';
+      const text = td.textContent.trim();
+      if (type === 'num') {
+        const m = text.match(/[-+]?[0-9]*\.?[0-9]+/);
+        return m ? parseFloat(m[0]) : 0;
+      }
+      if (type === 'date') {
+        const d = Date.parse(text);
+        return isNaN(d) ? 0 : d;
+      }
+      return text.toLowerCase();
+    }
+
+    rows.sort((a, b) => {
+      const vA = extractVal(a);
+      const vB = extractVal(b);
+      if (vA < vB) return sortState.dir === 'asc' ? -1 : 1;
+      if (vA > vB) return sortState.dir === 'asc' ? 1 : -1;
+      return 0;
+    });
+
+    rows.forEach(r => tbody.appendChild(r));
   }
 </script>
 
