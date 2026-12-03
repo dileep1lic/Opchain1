@@ -1,10 +1,10 @@
 services:
-  # ── Web Service (Django + Daphne) ──────────────────────────────────
+  # ── Web Service (Django + Daphne + Background Sync via ./start.sh) ──
   - type: web
     name: optchain
     runtime: python
     buildCommand: ./build.sh
-    startCommand: daphne -b 0.0.0.0 -p $PORT --access-log - --proxy-headers myproject.asgi:application
+    startCommand: ./start.sh
     
     # ✅ Health Check — Render इस URL को ping करके server alive रखेगा
     healthCheckPath: /health/
@@ -16,27 +16,6 @@ services:
         value: "False"
       - key: SECRET_KEY
         sync: false   # Render Dashboard से manually set करें
-      - key: DATABASE_URL
-        fromDatabase:
-          name: optchain-db
-          property: connectionString
-      - key: REDIS_URL
-        fromService:
-          name: optchain-redis
-          type: redis
-          property: connectionString
-
-  # ── Background Worker ───────────────────────────────────────────────
-  - type: worker
-    name: optchain-worker
-    runtime: python
-    buildCommand: pip install -r requirements.txt
-    startCommand: python manage.py run_sync_async
-    envVars:
-      - key: DEBUG
-        value: "False"
-      - key: SECRET_KEY
-        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: optchain-db
