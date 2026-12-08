@@ -1528,7 +1528,7 @@ def run_live_paper_trading(df, symbol="NIFTY", master_levels=None):
         print(f"[{current_time}] 🟢 CALL ENTRY @ Spot {spot} | Strike {eff_sup} | LTP {entry_premium} | Lot: {lot_size}")
         return "Call Trade Opened"
     
-def get_rev_val_direct(symbol, selected_date, strike, side, period=1):
+def get_rev_val_direct(symbol, selected_date, strike, side, period=10):
     """
     ✅ FIX Bug 1 के लिए helper:
     किसी specific strike की reversal value निकालना।

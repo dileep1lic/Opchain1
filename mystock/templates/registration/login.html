@@ -1,223 +1,1099 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="hi">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OpChain — Login</title>
+    <title>OpChain — Sign In</title>
+    <link rel="icon" type="image/x-icon" href="{% static 'favicon.ico' %}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
     <style>
-        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-        :root {
-            --bg: #0a0c10; --card: #111318; --border: #1e2230;
-            --accent: #3b82f6; --accent2: #6366f1; --green: #22c55e;
-            --text: #f1f5f9; --muted: #64748b; --input-bg: #0f1117;
+        *, *::before, *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
         }
-        body {
-            font-family: 'Inter','Segoe UI',system-ui,sans-serif;
-            background: var(--bg); color: var(--text);
-            min-height: 100vh; display: flex;
-            align-items: center; justify-content: center;
-            position: relative; overflow: hidden;
-        }
-        body::before {
-            content: ''; position: fixed; inset: 0;
-            background-image: linear-gradient(rgba(59,130,246,.03) 1px,transparent 1px),
-                              linear-gradient(90deg,rgba(59,130,246,.03) 1px,transparent 1px);
-            background-size: 40px 40px; pointer-events: none;
-        }
-        .orb { position: fixed; border-radius: 50%; filter: blur(80px); opacity: .12; pointer-events: none; animation: drift 8s ease-in-out infinite alternate; }
-        .orb-1 { width:400px;height:400px;background:var(--accent);top:-100px;left:-100px; }
-        .orb-2 { width:350px;height:350px;background:var(--accent2);bottom:-80px;right:-80px;animation-delay:-4s; }
-        @keyframes drift { from{transform:translate(0,0) scale(1)} to{transform:translate(30px,20px) scale(1.05)} }
-        .card {
-            background: var(--card); border: 1px solid var(--border);
-            border-radius: 20px; padding: 44px 40px;
-            width: 100%; max-width: 420px; position: relative; z-index: 10;
-            box-shadow: 0 25px 60px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.03) inset;
-            animation: slideUp .4s cubic-bezier(.16,1,.3,1);
-        }
-        @keyframes slideUp { from{opacity:0;transform:translateY(24px)} to{opacity:1;transform:translateY(0)} }
-        .logo-wrap { display:flex;align-items:center;gap:12px;margin-bottom:32px; }
-        .logo-icon {
-            width:46px;height:46px;
-            background:linear-gradient(135deg,var(--accent),var(--accent2));
-            border-radius:13px;display:flex;align-items:center;justify-content:center;
-            font-size:22px;box-shadow:0 4px 16px rgba(59,130,246,.3);flex-shrink:0;
-        }
-        .logo-text h1 { font-size:21px;font-weight:700;letter-spacing:-.3px; }
-        .logo-text p  { font-size:12px;color:var(--muted);margin-top:2px; }
-        
-        /* Message Alert Box Start */
-        .alert-success {
-            background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.25);
-            border-radius:8px;padding:10px 14px;font-size:13px;color:#86efac;
-            display:flex;align-items:center;gap:8px;margin-bottom:20px;
-        }
-        /* Message Alert Box End */
 
-        .ticker-bar {
-            background:rgba(34,197,94,.07);border:1px solid rgba(34,197,94,.15);
-            border-radius:8px;padding:8px 12px;font-size:11px;color:var(--green);
-            display:flex;align-items:center;gap:8px;margin-bottom:28px;
+        :root {
+            color-scheme: dark;
+            --bg-canvas: #06080d;
+            --bg-panel: #0c1018;
+            --bg-card: #101622;
+            --bg-input: #090d14;
+            --border-subtle: rgba(255, 255, 255, 0.08);
+            --border-strong: rgba(255, 255, 255, 0.14);
+            --accent: #3b82f6;
+            --accent-hover: #2563eb;
+            --accent-2: #6366f1;
+            --cyan: #0ea5e9;
+            --emerald: #10b981;
+            --rose: #ef4444;
+            --amber: #f59e0b;
+            --text-primary: #f8fafc;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+            --sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
         }
-        .ticker-dot { width:6px;height:6px;background:var(--green);border-radius:50%;animation:pulse 1.5s infinite;flex-shrink:0; }
-        @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(.8)} }
-        .form-group { margin-bottom:20px; }
-        .form-group label {
-            display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;
-            letter-spacing:.8px;text-transform:uppercase;color:var(--muted);margin-bottom:8px;
+
+        html, body {
+            min-height: 100%;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
         }
-        .input-wrap { position:relative; }
-        .input-icon { position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:15px;pointer-events:none; }
-        input[type="text"], input[type="password"] {
-            width:100%;padding:13px 42px;background:var(--input-bg);
-            border:1px solid var(--border);border-radius:10px;
-            color:var(--text);font-size:14px;font-family:inherit;
-            transition:border-color .2s,box-shadow .2s;
-            -webkit-appearance: none;
-            appearance: none; /* <--- यह नया जोड़ दिया है */
+
+        body {
+            font-family: var(--sans);
+            background-color: var(--bg-canvas);
+            color: var(--text-primary);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px 16px;
+            position: relative;
+            overflow-x: hidden;
         }
-        
-        input[type="text"]:focus, input[type="password"]:focus {
-            outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(59,130,246,.15);
+
+        /* Precision terminal grid background */
+        .bg-grid {
+            position: fixed;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(59, 130, 246, 0.04) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(59, 130, 246, 0.04) 1px, transparent 1px);
+            background-size: 44px 44px;
+            mask-image: radial-gradient(ellipse 75% 75% at 50% 45%, #000 35%, transparent 100%);
+            -webkit-mask-image: radial-gradient(ellipse 75% 75% at 50% 45%, #000 35%, transparent 100%);
+            pointer-events: none;
+            z-index: 0;
         }
-        .pw-toggle {
-            position:absolute;right:12px;top:50%;transform:translateY(-50%);
-            background:none;border:none;color:var(--muted);cursor:pointer;
-            font-size:16px;padding:4px;transition:color .15s;
+
+        .bg-glow {
+            position: fixed;
+            inset: 0;
+            background:
+                radial-gradient(circle at 18% 20%, rgba(37, 99, 235, 0.14) 0%, transparent 45%),
+                radial-gradient(circle at 82% 80%, rgba(99, 102, 241, 0.12) 0%, transparent 45%);
+            pointer-events: none;
+            z-index: 0;
         }
-        .pw-toggle:hover { color:var(--text); }
-        .error-box {
-            background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.25);
-            border-radius:8px;padding:10px 14px;font-size:13px;color:#fca5a5;
-            display:flex;align-items:center;gap:8px;margin-bottom:20px;
+
+        /* Main split auth shell */
+        .auth-shell {
+            width: 100%;
+            max-width: 960px;
+            display: grid;
+            grid-template-columns: 1.06fr 0.94fr;
+            background: var(--bg-panel);
+            border: 1px solid var(--border-subtle);
+            border-radius: 22px;
+            overflow: hidden;
+            position: relative;
+            z-index: 1;
+            box-shadow:
+                0 30px 70px -15px rgba(0, 0, 0, 0.72),
+                0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+            animation: shellEnter 0.45s cubic-bezier(0.16, 1, 0.3, 1);
         }
-        .info-box {
-            background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.25);
-            border-radius:8px;padding:10px 14px;font-size:13px;color:#93c5fd;
-            display:flex;align-items:center;gap:8px;margin-bottom:20px;
+
+        @keyframes shellEnter {
+            from { opacity: 0; transform: translateY(16px) scale(0.99); }
+            to   { opacity: 1; transform: translateY(0) scale(1); }
         }
-        .btn-login {
-            width:100%;padding:14px;
-            background:linear-gradient(135deg,var(--accent),var(--accent2));
-            color:white;border:none;border-radius:10px;
-            font-size:14px;font-weight:700;letter-spacing:.3px;cursor:pointer;
-            margin-top:8px;position:relative;overflow:hidden;
-            transition:opacity .2s,transform .1s;
+
+        /* Left Showcase Panel */
+        .brand-panel {
+            padding: 44px 40px;
+            background:
+                linear-gradient(155deg, rgba(37, 99, 235, 0.11) 0%, rgba(15, 23, 42, 0.3) 48%, rgba(6, 8, 13, 0.65) 100%),
+                var(--bg-panel);
+            border-right: 1px solid var(--border-subtle);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 28px;
+            position: relative;
         }
-        .btn-login:hover { opacity:.92; }
-        .btn-login:active { transform:scale(.98); }
-        .btn-login:disabled { opacity:.5;cursor:not-allowed; }
-        .btn-login::after {
-            content:'';position:absolute;top:0;left:-100%;width:60%;height:100%;
-            background:linear-gradient(90deg,transparent,rgba(255,255,255,.12),transparent);
-            transition:left .5s;
+
+        .brand-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
         }
-        .btn-login:hover::after { left:150%; }
-        
-        /* Register Link Style */
-        .register-text {
-            text-align: center;
-            margin-top: 16px;
-            font-size: 13px;
-            color: var(--muted);
+
+        .brand-lockup {
+            display: flex;
+            align-items: center;
+            gap: 12px;
         }
-        .register-text a {
-            color: var(--accent);
-            text-decoration: none;
+
+        .brand-mark {
+            width: 42px;
+            height: 42px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 8px 22px -4px rgba(37, 99, 235, 0.55), 0 1px 0 rgba(255, 255, 255, 0.25) inset;
+            flex-shrink: 0;
+        }
+
+        .brand-name {
+            font-size: 20px;
+            font-weight: 800;
+            letter-spacing: -0.03em;
+            color: var(--text-primary);
+            line-height: 1.1;
+        }
+
+        .brand-sub {
+            font-size: 11px;
             font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            margin-top: 3px;
+        }
+
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 5px 11px;
+            border-radius: 999px;
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.22);
+            color: #6ee7b7;
+            font-family: var(--mono);
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            white-space: nowrap;
+        }
+
+        .status-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--emerald);
+            box-shadow: 0 0 8px var(--emerald);
+            animation: pulseDot 2s ease-in-out infinite;
+        }
+
+        @keyframes pulseDot {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50%      { opacity: 0.45; transform: scale(0.8); }
+        }
+
+        .hero-copy h2 {
+            font-size: 26px;
+            font-weight: 700;
+            line-height: 1.25;
+            letter-spacing: -0.025em;
+            color: var(--text-primary);
+            margin-bottom: 12px;
+        }
+
+        .hero-copy h2 span {
+            background: linear-gradient(90deg, #60a5fa, #818cf8);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+
+        .hero-copy p {
+            font-size: 13.5px;
+            line-height: 1.65;
+            color: var(--text-secondary);
+        }
+
+        /* Architectural Telemetry Preview Card */
+        .telemetry-card {
+            background: rgba(9, 13, 20, 0.85);
+            border: 1px solid var(--border-subtle);
+            border-radius: 14px;
+            padding: 16px 18px;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+        }
+
+        .telemetry-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 14px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        .telemetry-title {
+            font-family: var(--mono);
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .telemetry-tag {
+            font-family: var(--mono);
+            font-size: 10px;
+            color: #60a5fa;
+            background: rgba(59, 130, 246, 0.12);
+            border: 1px solid rgba(59, 130, 246, 0.24);
+            padding: 2px 7px;
+            border-radius: 5px;
+        }
+
+        .oi-bars {
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+        }
+
+        .oi-row {
+            display: grid;
+            grid-template-columns: 54px 1fr 54px;
+            align-items: center;
+            gap: 10px;
+            font-family: var(--mono);
+            font-size: 11px;
+        }
+
+        .oi-strike {
+            color: var(--text-secondary);
+            text-align: center;
+            font-weight: 600;
+        }
+
+        .oi-strike.atm {
+            color: #fbbf24;
+        }
+
+        .oi-track {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 4px;
+            height: 7px;
+        }
+
+        .oi-bar-ce-wrap {
+            display: flex;
+            justify-content: flex-end;
+            background: rgba(255, 255, 255, 0.04);
+            border-radius: 3px 0 0 3px;
+            overflow: hidden;
+        }
+
+        .oi-bar-pe-wrap {
+            display: flex;
+            justify-content: flex-start;
+            background: rgba(255, 255, 255, 0.04);
+            border-radius: 0 3px 3px 0;
+            overflow: hidden;
+        }
+
+        .oi-bar-ce {
+            background: linear-gradient(90deg, rgba(239, 68, 68, 0.55), #ef4444);
+            height: 100%;
+            border-radius: 3px 0 0 3px;
+        }
+
+        .oi-bar-pe {
+            background: linear-gradient(90deg, #10b981, rgba(16, 185, 129, 0.55));
+            height: 100%;
+            border-radius: 0 3px 3px 0;
+        }
+
+        .oi-label-left {
+            color: #fca5a5;
+            text-align: right;
+            font-size: 10.5px;
+        }
+
+        .oi-label-right {
+            color: #6ee7b7;
+            text-align: left;
+            font-size: 10.5px;
+        }
+
+        /* Feature list */
+        .feature-list {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .feature-item {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            font-size: 12.5px;
+            color: var(--text-secondary);
+        }
+
+        .feature-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            background: rgba(59, 130, 246, 0.1);
+            border: 1px solid rgba(59, 130, 246, 0.2);
+            color: #60a5fa;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        /* Right Form Panel */
+        .form-panel {
+            padding: 44px 40px;
+            background: var(--bg-card);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .mobile-brand {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 24px;
+            padding-bottom: 18px;
+            border-bottom: 1px solid var(--border-subtle);
+        }
+
+        .form-header {
+            margin-bottom: 26px;
+        }
+
+        .form-header h1 {
+            font-size: 22px;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            color: var(--text-primary);
+        }
+
+        .form-header p {
+            font-size: 13.5px;
+            color: var(--text-secondary);
+            margin-top: 6px;
+            line-height: 1.5;
+        }
+
+        /* Alerts */
+        .alert {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            padding: 11px 14px;
+            border-radius: 10px;
+            font-size: 13px;
+            line-height: 1.45;
+            margin-bottom: 18px;
+        }
+
+        .alert svg {
+            flex-shrink: 0;
+            margin-top: 1px;
+        }
+
+        .alert-success {
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.28);
+            color: #86efac;
+        }
+
+        .alert-error {
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.28);
+            color: #fca5a5;
+        }
+
+        .alert-warning {
+            background: rgba(245, 158, 11, 0.1);
+            border: 1px solid rgba(245, 158, 11, 0.28);
+            color: #fde68a;
+        }
+
+        .alert-info {
+            background: rgba(59, 130, 246, 0.1);
+            border: 1px solid rgba(59, 130, 246, 0.28);
+            color: #93c5fd;
+        }
+
+        /* Form Fields */
+        .form-group {
+            margin-bottom: 18px;
+        }
+
+        .label-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 7px;
+        }
+
+        .form-label {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            letter-spacing: 0.02em;
+        }
+
+        .caps-hint {
+            display: none;
+            align-items: center;
+            gap: 4px;
+            font-size: 11px;
+            font-weight: 600;
+            color: #fbbf24;
+        }
+
+        .caps-hint.visible {
+            display: inline-flex;
+        }
+
+        .input-wrap {
+            position: relative;
+        }
+
+        .input-icon {
+            position: absolute;
+            left: 14px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+            pointer-events: none;
+            display: flex;
+            align-items: center;
             transition: color 0.2s;
         }
-        .register-text a:hover {
-            color: var(--accent2);
-            text-decoration: underline;
+
+        .form-input {
+            width: 100%;
+            height: 46px;
+            padding: 0 44px 0 42px;
+            background: var(--bg-input);
+            border: 1px solid var(--border-subtle);
+            border-radius: 10px;
+            color: var(--text-primary);
+            caret-color: #60a5fa;
+            font-family: inherit;
+            font-size: 14px;
+            user-select: text;
+            -webkit-user-select: text;
+            transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s;
+            -webkit-appearance: none;
+            appearance: none;
         }
 
-        .divider { display:flex;align-items:center;gap:12px;margin:24px 0 20px;color:var(--muted);font-size:11px; }
-        .divider::before, .divider::after { content:'';flex:1;height:1px;background:var(--border); }
-        .back-link {
-            display:flex;align-items:center;justify-content:center;gap:6px;
-            padding:11px;border:1px solid var(--border);border-radius:10px;
-            font-size:13px;color:var(--muted);text-decoration:none;transition:all .2s;
+        .form-input::selection,
+        .form-input:-webkit-autofill::selection {
+            background-color: rgba(59, 130, 246, 0.45);
+            color: #ffffff;
+            -webkit-text-fill-color: #ffffff;
         }
-        .back-link:hover { border-color:rgba(59,130,246,.4);color:var(--accent);background:rgba(59,130,246,.05); }
-        .card-footer { text-align:center;margin-top:24px;font-size:11px;color:var(--muted); }
-        .card-footer span { color:var(--accent);font-weight:600; }
+
+        .form-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .form-input:hover {
+            border-color: var(--border-strong);
+        }
+
+        .form-input:focus {
+            outline: none;
+            border-color: var(--accent);
+            background: #0b1019;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
+        }
+
+        .input-wrap:focus-within .input-icon {
+            color: #60a5fa;
+        }
+
+        /* Autofill dark mode fix without blocking text selection */
+        .form-input:-webkit-autofill,
+        .form-input:-webkit-autofill:hover,
+        .form-input:-webkit-autofill:focus,
+        .form-input:-webkit-autofill:active {
+            -webkit-text-fill-color: var(--text-primary);
+            caret-color: #60a5fa;
+            transition: background-color 5000s ease-in-out 0s;
+        }
+
+        .input-clear {
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 28px;
+            height: 28px;
+            border-radius: 7px;
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            cursor: pointer;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            transition: color 0.15s, background-color 0.15s;
+        }
+
+        .input-clear.visible {
+            display: flex;
+        }
+
+        .input-clear:hover {
+            color: var(--text-primary);
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        .pw-toggle {
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 32px;
+            height: 32px;
+            border-radius: 7px;
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: color 0.15s, background-color 0.15s;
+        }
+
+        .pw-toggle:hover {
+            color: var(--text-primary);
+            background: rgba(255, 255, 255, 0.06);
+        }
+
+        .pw-toggle:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 1px;
+        }
+
+        /* Primary Submit Button */
+        .btn-submit {
+            width: 100%;
+            height: 46px;
+            margin-top: 6px;
+            border: none;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #2563eb 0%, #3b82f6 55%, #4f46e5 100%);
+            color: #ffffff;
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 0.01em;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 8px 20px -6px rgba(37, 99, 235, 0.6), 0 1px 0 rgba(255, 255, 255, 0.2) inset;
+            transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+        }
+
+        .btn-submit:hover:not(:disabled) {
+            box-shadow: 0 12px 26px -6px rgba(59, 130, 246, 0.65), 0 1px 0 rgba(255, 255, 255, 0.25) inset;
+            transform: translateY(-1px);
+        }
+
+        .btn-submit:active:not(:disabled) {
+            transform: translateY(0) scale(0.99);
+        }
+
+        .btn-submit:disabled {
+            opacity: 0.72;
+            cursor: not-allowed;
+        }
+
+        .btn-spinner {
+            display: none;
+            animation: spin 0.8s linear infinite;
+        }
+
+        .btn-submit.is-loading .btn-spinner {
+            display: inline-block;
+        }
+
+        .btn-submit.is-loading .btn-arrow {
+            display: none;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .form-divider {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin: 22px 0 18px;
+            color: var(--text-muted);
+            font-size: 11.5px;
+        }
+
+        .form-divider::before,
+        .form-divider::after {
+            content: '';
+            flex: 1;
+            height: 1px;
+            background: var(--border-subtle);
+        }
+
+        .register-cta {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .register-cta a {
+            color: #60a5fa;
+            text-decoration: none;
+            font-weight: 600;
+            transition: color 0.15s;
+        }
+
+        .register-cta a:hover {
+            color: #93c5fd;
+            text-decoration: underline;
+            text-underline-offset: 3px;
+        }
+
+        .form-footer {
+            margin-top: 26px;
+            padding-top: 16px;
+            border-top: 1px solid var(--border-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        .form-footer strong {
+            color: var(--text-secondary);
+            font-weight: 600;
+        }
+
+        .security-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            color: var(--text-muted);
+        }
+
+        /* Responsive Layout */
+        @media (max-width: 860px) {
+            .auth-shell {
+                grid-template-columns: 1fr;
+                max-width: 440px;
+            }
+            .brand-panel {
+                display: none;
+            }
+            .mobile-brand {
+                display: flex;
+            }
+            .form-panel {
+                padding: 32px 26px;
+            }
+        }
+
+        @media (max-width: 420px) {
+            body {
+                padding: 14px 12px;
+            }
+            .form-panel {
+                padding: 26px 20px;
+            }
+            .form-footer {
+                flex-direction: column;
+                gap: 6px;
+                text-align: center;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .auth-shell, .status-dot, .btn-spinner {
+                animation: none;
+            }
+        }
     </style>
 </head>
 <body>
-<div class="orb orb-1"></div>
-<div class="orb orb-2"></div>
-<div class="card">
-    <div class="logo-wrap">
-        <div class="logo-icon">📊</div>
-        <div class="logo-text">
-            <h1>OpChain</h1>
-            <p>Option Chain Analytics Platform</p>
-        </div>
-    </div>
-    <div class="ticker-bar">
-        <span class="ticker-dot"></span>
-        <span>Market Data Live — NSE Option Chain Tracking Active</span>
-    </div>
+<div class="bg-grid" aria-hidden="true"></div>
+<div class="bg-glow" aria-hidden="true"></div>
 
-    {% if messages %}
-        {% for message in messages %}
-            <div class="alert-success">✅ {{ message }}</div>
-        {% endfor %}
-    {% endif %}
-
-    {% if form.errors %}
-    <div class="error-box">⚠️ Username या Password गलत है। पुनः प्रयास करें।</div>
-    {% endif %}
-
-    {% if next %}
-    <div class="info-box">🔒 इस पेज को देखने के लिए login ज़रूरी है।</div>
-    {% endif %}
-
-    <form method="post" id="loginForm">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ next }}">
-        <div class="form-group">
-            <label>👤 Username या Email</label>
-            <div class="input-wrap">
-                <span class="input-icon">@</span>
-                <input type="text" name="username" id="id_username" autofocus autocapitalize="none" autocomplete="username" maxlength="150" required placeholder="admin या example@mail.com">
+<main class="auth-shell">
+    <!-- Left Brand & Telemetry Showcase -->
+    <section class="brand-panel" aria-label="OpChain Platform Overview">
+        <div class="brand-header">
+            <div class="brand-lockup">
+                <div class="brand-mark" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 3v18h18"/>
+                        <path d="M7 14l4-4 4 3 5-6"/>
+                        <circle cx="20" cy="7" r="1.5" fill="#ffffff" stroke="none"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="brand-name">OpChain</div>
+                    <div class="brand-sub">Analytics Platform</div>
+                </div>
+            </div>
+            <div class="status-pill">
+                <span class="status-dot" aria-hidden="true"></span>
+                NSE LIVE
             </div>
         </div>
-        <div class="form-group">
-            <label>🔑 Password</label>
-            <div class="input-wrap">
-                <span class="input-icon">🔐</span>
-                <input type="password" name="password" id="id_password" autocomplete="current-password" required placeholder="••••••••">
-                <button type="button" class="pw-toggle" id="pwToggle" title="Show/Hide">👁</button>
+
+        <div class="hero-copy">
+            <h2>Institutional-Grade <span>Option Chain</span> Intelligence</h2>
+            <p>रीयल-टाइम OI, Change in OI, Reversal Levels और Multi-Strike Analytics के साथ सटीक मार्केट निर्णय लें।</p>
+        </div>
+
+        <div class="telemetry-card" aria-hidden="true">
+            <div class="telemetry-top">
+                <span class="telemetry-title">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="12" width="4" height="9" rx="1"/>
+                        <rect x="10" y="7" width="4" height="14" rx="1"/>
+                        <rect x="17" y="3" width="4" height="18" rx="1"/>
+                    </svg>
+                    OI Depth Monitor
+                </span>
+                <span class="telemetry-tag">CE / PE BALANCE</span>
+            </div>
+            <div class="oi-bars">
+                <div class="oi-row">
+                    <span class="oi-label-left">1.42Cr</span>
+                    <div class="oi-track">
+                        <div class="oi-bar-ce-wrap"><div class="oi-bar-ce" style="width: 82%;"></div></div>
+                        <div class="oi-bar-pe-wrap"><div class="oi-bar-pe" style="width: 38%;"></div></div>
+                    </div>
+                    <span class="oi-label-right">64L</span>
+                </div>
+                <div class="oi-row">
+                    <span class="oi-label-left">98L</span>
+                    <div class="oi-track">
+                        <div class="oi-bar-ce-wrap"><div class="oi-bar-ce" style="width: 58%;"></div></div>
+                        <div class="oi-bar-pe-wrap"><div class="oi-bar-pe" style="width: 66%;"></div></div>
+                    </div>
+                    <span class="oi-label-right">1.12Cr</span>
+                </div>
+                <div class="oi-row">
+                    <span class="oi-label-left">54L</span>
+                    <div class="oi-track">
+                        <div class="oi-bar-ce-wrap"><div class="oi-bar-ce" style="width: 32%;"></div></div>
+                        <div class="oi-bar-pe-wrap"><div class="oi-bar-pe" style="width: 90%;"></div></div>
+                    </div>
+                    <span class="oi-label-right">1.68Cr</span>
+                </div>
             </div>
         </div>
-        
-        <button type="submit" class="btn-login" id="loginBtn">Secure Login →</button>
-        
-        <div class="register-text">
-            अकाउंट नहीं है? <a href="{% url 'register_user' %}">नया अकाउंट बनाएँ</a>
-        </div>
-        
-    </form>
 
-    <!-- <div class="divider">या</div> -->
-    <!-- <a href="{% url 'dashboard' %}" class="back-link">← Dashboard पर बिना Login के जाएँ</a> -->
-    <div class="card-footer">Powered by <span>OpChain v2.0</span> &nbsp;•&nbsp; KRC</div>
-</div>
+        <div class="feature-list">
+            <div class="feature-item">
+                <div class="feature-icon" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                    </svg>
+                </div>
+                <span>Single-Session Guard — एक समय में एक ही सुरक्षित डिवाइस लॉगिन</span>
+            </div>
+            <div class="feature-item">
+                <div class="feature-icon" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+                    </svg>
+                </div>
+                <span>Low-Latency Reversal, Greeks &amp; Market Replay Engine</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- Right Sign-In Form -->
+    <section class="form-panel">
+        <!-- Mobile Header -->
+        <div class="mobile-brand">
+            <div class="brand-lockup">
+                <div class="brand-mark" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 3v18h18"/>
+                        <path d="M7 14l4-4 4 3 5-6"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="brand-name">OpChain</div>
+                    <div class="brand-sub">Analytics Platform</div>
+                </div>
+            </div>
+            <div class="status-pill">
+                <span class="status-dot" aria-hidden="true"></span>
+                LIVE
+            </div>
+        </div>
+
+        <div class="form-header">
+            <h1>अकाउंट में लॉगिन करें</h1>
+            <p>डैशबोर्ड एक्सेस करने के लिए अपना Username या Email दर्ज करें।</p>
+        </div>
+
+        {% if messages %}
+            {% for message in messages %}
+                {% if 'error' in message.tags %}
+                    <div class="alert alert-error" role="alert">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+                        </svg>
+                        <span>{{ message }}</span>
+                    </div>
+                {% elif 'warning' in message.tags %}
+                    <div class="alert alert-warning" role="alert">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+                        </svg>
+                        <span>{{ message }}</span>
+                    </div>
+                {% elif 'info' in message.tags %}
+                    <div class="alert alert-info" role="status">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
+                        </svg>
+                        <span>{{ message }}</span>
+                    </div>
+                {% else %}
+                    <div class="alert alert-success" role="status">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>
+                        </svg>
+                        <span>{{ message }}</span>
+                    </div>
+                {% endif %}
+            {% endfor %}
+        {% endif %}
+
+        {% if form.errors %}
+            <div class="alert alert-error" role="alert">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+                </svg>
+                <span>Username या Password गलत है। कृपया पुनः प्रयास करें।</span>
+            </div>
+        {% endif %}
+
+        {% if next %}
+            <div class="alert alert-info" role="status">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                </svg>
+                <span>इस पेज को देखने के लिए पहले लॉगिन करना आवश्यक है।</span>
+            </div>
+        {% endif %}
+
+        <form method="post" id="loginForm">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ next|default:'' }}">
+
+            <div class="form-group">
+                <div class="label-row">
+                    <label class="form-label" for="id_username">Username या Email</label>
+                </div>
+                <div class="input-wrap">
+                    <span class="input-icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+                        </svg>
+                    </span>
+                    <input
+                        type="text"
+                        class="form-input"
+                        name="username"
+                        id="id_username"
+                        autofocus
+                        autocapitalize="none"
+                        autocomplete="username"
+                        spellcheck="false"
+                        maxlength="150"
+                        required
+                        placeholder="username या name@domain.com"
+                    >
+                    <button
+                        type="button"
+                        class="input-clear"
+                        id="clearUsername"
+                        aria-label="Clear username"
+                        title="Clear"
+                    >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <div class="label-row">
+                    <label class="form-label" for="id_password">Password</label>
+                    <span class="caps-hint" id="capsLockHint" aria-live="polite">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 19V5M5 12l7-7 7 7"/>
+                        </svg>
+                        Caps Lock ON
+                    </span>
+                </div>
+                <div class="input-wrap">
+                    <span class="input-icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                        </svg>
+                    </span>
+                    <input
+                        type="password"
+                        class="form-input"
+                        name="password"
+                        id="id_password"
+                        autocomplete="current-password"
+                        required
+                        placeholder="••••••••••••"
+                    >
+                    <button
+                        type="button"
+                        class="pw-toggle"
+                        id="pwToggle"
+                        aria-label="Show password"
+                        aria-pressed="false"
+                        title="Show/Hide Password"
+                    >
+                        <svg id="eyeShow" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+                        </svg>
+                        <svg id="eyeHide" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+                            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <button type="submit" class="btn-submit" id="loginBtn">
+                <svg class="btn-spinner" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                    <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
+                </svg>
+                <span class="btn-text">Secure Sign In</span>
+                <svg class="btn-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
+                </svg>
+            </button>
+        </form>
+
+        <div class="form-divider">या</div>
+
+        <div class="register-cta">
+            <span>अकाउंट नहीं है?</span>
+            <a href="{% url 'register_user' %}">नया अकाउंट बनाएँ</a>
+        </div>
+
+        <footer class="form-footer">
+            <span>Powered by <strong>OpChain v2.0</strong> &bull; KRC</span>
+            <span class="security-badge">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                </svg>
+                Protected Session
+            </span>
+        </footer>
+    </section>
+</main>
+
 <script>
+(function () {
+    const form = document.getElementById('loginForm');
+    const userInput = document.getElementById('id_username');
+    const clearUsername = document.getElementById('clearUsername');
+    const pwInput = document.getElementById('id_password');
     const pwToggle = document.getElementById('pwToggle');
-    const pwInput  = document.getElementById('id_password');
-    pwToggle.addEventListener('click', () => {
-        const hidden = pwInput.type === 'password';
-        pwInput.type = hidden ? 'text' : 'password';
-        pwToggle.textContent = hidden ? '🙈' : '👁';
+    const eyeShow = document.getElementById('eyeShow');
+    const eyeHide = document.getElementById('eyeHide');
+    const capsHint = document.getElementById('capsLockHint');
+    const loginBtn = document.getElementById('loginBtn');
+    const btnText = loginBtn.querySelector('.btn-text');
+
+    function syncClearBtn() {
+        clearUsername.classList.toggle('visible', userInput.value.length > 0);
+    }
+    userInput.addEventListener('input', syncClearBtn);
+    userInput.addEventListener('change', syncClearBtn);
+    clearUsername.addEventListener('click', function () {
+        userInput.value = '';
+        syncClearBtn();
+        userInput.focus();
     });
-    document.getElementById('loginForm').addEventListener('submit', function() {
-        const btn = document.getElementById('loginBtn');
-        btn.disabled = true;
-        btn.textContent = 'Logging in...';
+    setTimeout(syncClearBtn, 250);
+
+    pwToggle.addEventListener('click', function () {
+        const isHidden = pwInput.type === 'password';
+        pwInput.type = isHidden ? 'text' : 'password';
+        eyeShow.style.display = isHidden ? 'none' : 'block';
+        eyeHide.style.display = isHidden ? 'block' : 'none';
+        pwToggle.setAttribute('aria-pressed', String(isHidden));
+        pwToggle.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+        pwInput.focus();
     });
+
+    function updateCapsLock(e) {
+        if (typeof e.getModifierState === 'function') {
+            capsHint.classList.toggle('visible', e.getModifierState('CapsLock'));
+        }
+    }
+    pwInput.addEventListener('keydown', updateCapsLock);
+    pwInput.addEventListener('keyup', updateCapsLock);
+    pwInput.addEventListener('blur', function () {
+        capsHint.classList.remove('visible');
+    });
+
+    form.addEventListener('submit', function (e) {
+        if (!userInput.value.trim()) {
+            e.preventDefault();
+            userInput.focus();
+            return;
+        }
+        if (!pwInput.value) {
+            e.preventDefault();
+            pwInput.focus();
+            return;
+        }
+        loginBtn.disabled = true;
+        loginBtn.classList.add('is-loading');
+        btnText.textContent = 'Signing in...';
+    });
+
+    window.addEventListener('pageshow', function () {
+        loginBtn.disabled = false;
+        loginBtn.classList.remove('is-loading');
+        btnText.textContent = 'Secure Sign In';
+    });
+})();
 </script>
 </body>
 </html>

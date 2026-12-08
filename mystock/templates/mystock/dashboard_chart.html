@@ -321,6 +321,7 @@
   let lastReversalHash = null;   // 🔴 Live Reversal: hash compare
   let lastRStrike = null;        // 🔴 पिछली R Strike
   let lastSStrike = null;        // 🔴 पिछली S Strike
+  let prevDayClose = null;       // 🔵 पिछले ट्रेडिंग दिन का क्लोज प्राइस
 
   let wsReconnectTimer = null;   // 🟢 WebSocket reconnect debounce timer
 
@@ -432,8 +433,9 @@
     const firstOpen = parseFloat(first.open);
     if (isNaN(lastClose) || isNaN(firstOpen)) return;
 
-    const change = lastClose - firstOpen;
-    const pct    = firstOpen > 0 ? ((change / firstOpen) * 100).toFixed(2) : '0.00';
+    const refBase = (prevDayClose && prevDayClose > 0) ? prevDayClose : firstOpen;
+    const change = lastClose - refBase;
+    const pct    = refBase > 0 ? ((change / refBase) * 100).toFixed(2) : '0.00';
     const isUp   = change >= 0;
     const sign   = isUp ? '+' : '';
 
@@ -441,6 +443,9 @@
     const chEl = document.getElementById('tp-change');
     chEl.textContent = `${sign}${change.toFixed(2)} (${sign}${pct}%)`;
     chEl.style.color = isUp ? 'var(--green)' : 'var(--red)';
+    chEl.title = (prevDayClose && prevDayClose > 0)
+      ? `Prev Close: ${prevDayClose.toFixed(2)}`
+      : `Open: ${firstOpen.toFixed(2)}`;
   }
 
   function playBeep() {
@@ -613,7 +618,36 @@ function checkReversalAlerts(currentPrice, reversals) {
       lastErrorAt: 0,
       isRestoring: false,
       isInitialLoadPending: false,
+      prevRangeFrom: null,
+      lastUserScrollAt: 0,
+      isPointerDown: false,
+      initialFallbackDone: false,
   };
+
+  function bindLazyScrollTracking(el) {
+      if (!el || el._lazyScrollBound) return;
+      el._lazyScrollBound = true;
+      const mark = () => { lazyState.lastUserScrollAt = Date.now(); };
+      el.addEventListener("wheel", mark, { passive: true });
+      el.addEventListener("touchstart", mark, { passive: true });
+      el.addEventListener("touchmove", mark, { passive: true });
+      el.addEventListener("pointerdown", () => {
+          lazyState.isPointerDown = true;
+          mark();
+      }, { passive: true });
+      el.addEventListener("pointermove", () => {
+          if (lazyState.isPointerDown) mark();
+      }, { passive: true });
+      window.addEventListener("pointerup", () => {
+          if (lazyState.isPointerDown) {
+              lazyState.isPointerDown = false;
+              mark();
+          }
+      }, { passive: true });
+      window.addEventListener("pointercancel", () => {
+          lazyState.isPointerDown = false;
+      }, { passive: true });
+  }
 
   function showOlderLoading(show) {
       const el = document.getElementById("older-loading");
@@ -627,6 +661,8 @@ function checkReversalAlerts(currentPrice, reversals) {
       lazyState.hasMoreOlder = true;
       lazyState.lastErrorAt = 0;
       lazyState.isRestoring = false;
+      lazyState.prevRangeFrom = null;
+      lazyState.initialFallbackDone = false;
       showOlderLoading(false);
   }
 
@@ -750,21 +786,16 @@ function checkReversalAlerts(currentPrice, reversals) {
           lastCandles = renderedCandles;
 
           if (curRange) {
+              const restoredFrom = curRange.from + shift;
+              lazyState.prevRangeFrom = restoredFrom;
               mainChart.timeScale().setVisibleLogicalRange({
-                  from: curRange.from + shift,
+                  from: restoredFrom,
                   to: curRange.to + shift,
               });
           }
       } finally {
           setTimeout(() => {
               lazyState.isRestoring = false;
-              if (expectedSeq === lazyState.seq && lazyState.hasMoreOlder && mainChart) {
-                  let postRange = null;
-                  try { postRange = mainChart.timeScale().getVisibleLogicalRange(); } catch(e) {}
-                  if (postRange && postRange.from <= 5) {
-                      maybeLoadOlderCandles();
-                  }
-              }
           }, 40);
       }
 
@@ -883,9 +914,15 @@ function checkReversalAlerts(currentPrice, reversals) {
                   notifyParentCloseDropdowns();
               });
 
+              bindLazyScrollTracking(chartWrap || chartContainer);
+
               mainChart.timeScale().subscribeVisibleLogicalRangeChange(range => {
                   if (!range) return;
-                  if (!lazyState.isInitialLoadPending && !lazyState.isRestoring && range.from <= LAZY_LOAD_THRESHOLD) {
+                  const prevFrom = lazyState.prevRangeFrom;
+                  lazyState.prevRangeFrom = range.from;
+                  const userActive = lazyState.isPointerDown || (Date.now() - lazyState.lastUserScrollAt < 2000);
+                  const movedLeft = (prevFrom !== null) && (range.from < prevFrom - 0.005);
+                  if (!lazyState.isInitialLoadPending && !lazyState.isRestoring && userActive && movedLeft && range.from <= LAZY_LOAD_THRESHOLD) {
                       maybeLoadOlderCandles();
                   }
               });
@@ -944,16 +981,34 @@ function checkReversalAlerts(currentPrice, reversals) {
                           low: liveSpot,
                           close: liveSpot
                       };
-                  candleSeries.setData([currentBar]);
-                  renderedCandles = [currentBar];
-                  lastCandles = [currentBar];
+                  const hasPreservedHistory = (
+                      mainChart &&
+                      lazyState.contextKey === chartContextKey &&
+                      renderedCandles.length > 1
+                  );
+                  if (hasPreservedHistory) {
+                      const lastR = renderedCandles[renderedCandles.length - 1];
+                      if (currentBar.time === lastR.time) {
+                          renderedCandles[renderedCandles.length - 1] = { ...currentBar };
+                      } else if (currentBar.time > lastR.time) {
+                          renderedCandles.push({ ...currentBar });
+                      }
+                      lastCandles = renderedCandles;
+                      try { candleSeries.update(currentBar); } catch(e) {}
+                  } else {
+                      candleSeries.setData([currentBar]);
+                      renderedCandles = [currentBar];
+                      lastCandles = [currentBar];
+                  }
                   updateLegend(currentBar);
                   try { mainChart.priceScale('right').applyOptions({ autoScale: true }); } catch(e) {}
                   if (!hasInitialCandlesScaled) {
-                      applyDefaultTimeScale(mainChart, 1);
+                      lazyState.isInitialLoadPending = true;
+                      applyDefaultTimeScale(mainChart, renderedCandles.length);
                       hasInitialCandlesScaled = true;
+                      setTimeout(() => { lazyState.isInitialLoadPending = false; }, 120);
                   }
-                  updateTopbar([currentBar]);
+                  updateTopbar(renderedCandles.length ? renderedCandles : [currentBar]);
                   if (!window._openingToastShown) {
                       showToast(`🟢 लाइव LTP (${liveSpot.toFixed(2)}) से चार्ट सक्रिय | कैंडल डेटा 09:16 पर लोड होगा`);
                       window._openingToastShown = true;
@@ -1220,6 +1275,7 @@ function checkReversalAlerts(currentPrice, reversals) {
       lastWeeklyRangeSymbol = sym;
       window._latestApiSpot = null;
       previousSpotPrice = null;
+      prevDayClose = null;
     }
 
     if (activeLoadController) {
@@ -1237,10 +1293,10 @@ function checkReversalAlerts(currentPrice, reversals) {
           const text = await r.text();
           try { return JSON.parse(text); } catch(e) { throw new Error(`HTTP ${r.status}`); }
       })
-      .then(d => {
+      .then(async d => {
           if (mySeq !== loadSequence) return;
-          document.getElementById("loading").style.display = "none";
           if (d.error) {
+              document.getElementById("loading").style.display = "none";
               const msgEl = document.getElementById("message");
               msgEl.style.display = "block";
               msgEl.innerHTML = `❌ ${d.error} <button onclick="loadChart()" class="btn" style="margin-left:10px;padding:2px 8px;font-size:11px;background:#ff9800;color:#000;border:none;border-radius:3px;cursor:pointer;font-weight:bold;">↻ Retry</button>`;
@@ -1249,6 +1305,37 @@ function checkReversalAlerts(currentPrice, reversals) {
           if (d.spot_price && d.spot_price > 0) {
               window._latestApiSpot = parseFloat(d.spot_price);
           }
+          if (d.prev_close && parseFloat(d.prev_close) > 0) {
+              prevDayClose = parseFloat(d.prev_close);
+          }
+
+          // यदि आज की केंडल अभी नहीं मिली है (Pre-market / 09:15-09:16), तो पहली बार एक रीसेंट historical बैच लोड करें
+          const todayStr = getIstTodayStr();
+          const isTodayReq = (frm === todayStr && to === todayStr);
+          const reqContextKey = `${sym}_${unit}_${intv}_${frm}_${to}`;
+          if (lazyState.contextKey !== reqContextKey) {
+              resetLazyLoadState(reqContextKey);
+          }
+          if (isTodayReq && (!d.candles || d.candles.length === 0) && !lazyState.initialFallbackDone && renderedCandles.length <= 1) {
+              lazyState.initialFallbackDone = true;
+              try {
+                  const beforeUtcSec = Math.floor(Date.now() / 1000);
+                  const histUrl = `/api/candle/?symbol=${encodeURIComponent(sym)}&unit=${encodeURIComponent(unit)}&interval=${encodeURIComponent(intv)}&before=${beforeUtcSec}&reversal=0`;
+                  const histRes = await fetch(histUrl, { signal: activeLoadController.signal });
+                  if (mySeq !== loadSequence) return;
+                  if (histRes.ok) {
+                      const histData = await histRes.json().catch(() => ({}));
+                      if (histData && Array.isArray(histData.candles) && histData.candles.length > 0) {
+                          d.candles = histData.candles.slice();
+                      }
+                  }
+              } catch (histErr) {
+                  if (histErr && histErr.name === 'AbortError') return;
+                  console.warn("Dashboard pre-market historical fallback error:", histErr);
+              }
+          }
+
+          document.getElementById("loading").style.display = "none";
           let incomingReversals = (d.reversal_lines||[]).filter(r=>r.price>0); 
           lastReversals = incomingReversals;
           buildCharts(d.candles, incomingReversals); 
@@ -1473,8 +1560,12 @@ function checkReversalAlerts(currentPrice, reversals) {
   // ══════════════════════════════════════════════════════
   //  WEBSOCKET LIVE TICKER FOR DASHBOARD
   // ══════════════════════════════════════════════════════
-  function updateLiveCandle(liveSpotPrice, serverTimeStr) {
+  function updateLiveCandle(liveSpotPrice, serverTimeStr, closePrice) {
       if (!candleSeries || isNaN(liveSpotPrice) || liveSpotPrice <= 0) return;
+
+      if (closePrice && !isNaN(closePrice) && closePrice > 0) {
+          prevDayClose = parseFloat(closePrice);
+      }
 
       const fromDate = document.getElementById('ctrl-from').value;
       const toDate   = document.getElementById('ctrl-to').value;
@@ -1483,15 +1574,20 @@ function checkReversalAlerts(currentPrice, reversals) {
 
       document.getElementById('tp-close').textContent = liveSpotPrice.toFixed(2);
 
-      // लाइव बदलाव और प्रतिशत अपडेट करें
+      // पिछले दिन के क्लोज प्राइस (fallback: day open) से लाइव बदलाव व % अपडेट करें
       const changeEl = document.getElementById('tp-change');
-      if (changeEl && lastCandles && lastCandles.length > 0 && lastCandles[0].open) {
-          const baseOpen = parseFloat(lastCandles[0].open);
-          const diff = liveSpotPrice - baseOpen;
-          const pct = baseOpen > 0 ? (diff / baseOpen) * 100 : 0;
+      const refBase = (prevDayClose && prevDayClose > 0)
+          ? prevDayClose
+          : ((lastCandles && lastCandles.length > 0 && lastCandles[0].open) ? parseFloat(lastCandles[0].open) : 0);
+      if (changeEl && refBase > 0) {
+          const diff = liveSpotPrice - refBase;
+          const pct = (diff / refBase) * 100;
           const sign = diff >= 0 ? '+' : '';
           changeEl.textContent = `${sign}${diff.toFixed(2)} (${sign}${pct.toFixed(2)}%)`;
           changeEl.style.color = diff >= 0 ? 'var(--green)' : 'var(--red)';
+          changeEl.title = (prevDayClose && prevDayClose > 0)
+              ? `Prev Close: ${prevDayClose.toFixed(2)}`
+              : `Open: ${refBase.toFixed(2)}`;
       }
 
       // केवल आज के दिन के चार्ट पर ही लाइव कैंडल अपडेट करें
@@ -1729,8 +1825,9 @@ function checkReversalAlerts(currentPrice, reversals) {
                   // 1. Live spot tick update
                   if (data.spot_price) {
                       const liveSpot = parseFloat(data.spot_price);
+                      const closePrice = data.close_price ? parseFloat(data.close_price) : null;
                       // ─ Candle live update ─
-                      updateLiveCandle(liveSpot, data.data_time);
+                      updateLiveCandle(liveSpot, data.data_time, closePrice);
 
                       // ─ Reversal alerts check on live tick ─
                       if (typeof checkReversalAlerts === 'function' && lastReversals && lastReversals.length > 0) {

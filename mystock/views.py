@@ -187,6 +187,8 @@ def login_view(request):
         else:
             return redirect('dashboard') 
 
+    next_url = request.POST.get('next') or request.GET.get('next', '')
+
     if request.method == 'POST':
         username_or_email = request.POST.get('username', '').strip()
         passw = request.POST.get('password', '')
@@ -256,7 +258,6 @@ def login_view(request):
                 ip_address=ip,
             )
 
-            next_url = request.POST.get('next')
             if next_url:
                 return redirect(next_url)
 
@@ -274,7 +275,7 @@ def login_view(request):
             )
             messages.error(request, "यूज़रनेम/ईमेल या पासवर्ड गलत है।")
 
-    return render(request, 'registration/login.html')
+    return render(request, 'registration/login.html', {'next': next_url})
 
 
 
@@ -2597,6 +2598,99 @@ def _fetch_candles_before(instrument_key: str, unit: str, interval: str, before_
         "source": source,
     }
 
+
+def get_prev_day_close(symbol: str, instrument_key: str, ref_date_str: str = None, ist_tz=None):
+    """
+    पिछले ट्रेडिंग दिन का आधिकारिक क्लोज प्राइस लाता है (12h कैश के साथ)।
+    1) Upstox daily historical candle (last trading day < ref_date)
+    2) Fallback: OptionChain DB का पिछला रिकॉर्ड
+    """
+    if ist_tz is None:
+        ist_tz = pytz.timezone('Asia/Kolkata')
+    try:
+        ref_dt = date.fromisoformat(str(ref_date_str).strip()) if ref_date_str else datetime.now(ist_tz).date()
+    except ValueError:
+        ref_dt = datetime.now(ist_tz).date()
+
+    cache_key = f"prev_day_close_{symbol}_{ref_dt.isoformat()}"
+    cached_val = cache.get(cache_key)
+    if cached_val is not None:
+        try:
+            v = float(cached_val)
+            if v > 0:
+                return v
+        except (TypeError, ValueError):
+            pass
+
+    prev_close = None
+    try:
+        to_str = (ref_dt - timedelta(days=1)).isoformat()
+        from_str = (ref_dt - timedelta(days=10)).isoformat()
+        res = fetch_candle_data(instrument_key, "days", "1", to_str, from_str)
+        if res.get("success"):
+            daily = parse_candles(res.get("data", {}))
+            older_daily = []
+            for c in daily:
+                c_dt = _parse_candle_dt(c.get("time"), ist_tz)
+                if c_dt and c_dt.date() < ref_dt and c.get("close") is not None:
+                    older_daily.append((c_dt, float(c["close"])))
+            if older_daily:
+                older_daily.sort(key=lambda item: item[0])
+                val = older_daily[-1][1]
+                if val > 0:
+                    prev_close = val
+    except Exception:
+        pass
+
+    if not prev_close:
+        try:
+            sp = (
+                OptionChain.objects.filter(Symbol=symbol, Time__date__lt=ref_dt)
+                .order_by('-Time')
+                .values_list('Spot_Price', flat=True)
+                .first()
+            )
+            if sp is not None and float(sp) > 0:
+                prev_close = float(sp)
+        except Exception:
+            pass
+
+    if prev_close and prev_close > 0:
+        cache.set(cache_key, prev_close, timeout=43200)
+        return prev_close
+    return None
+
+
+def _attach_prev_close_metrics(resp_dict: dict, symbol: str, instrument_key: str, ref_date_str: str, live_spot, ist_tz):
+    """Attach `prev_close`, `change`, and `pChange` to candle_api JSON responses."""
+    prev_close = resp_dict.get("prev_close")
+    if not prev_close:
+        prev_close = get_prev_day_close(symbol, instrument_key, ref_date_str, ist_tz=ist_tz)
+
+    candles = resp_dict.get("candles") or []
+    latest_price = None
+    if candles:
+        try:
+            latest_price = float(candles[-1]["close"])
+        except (TypeError, ValueError, KeyError):
+            latest_price = None
+    if latest_price is None and live_spot:
+        try:
+            latest_price = float(live_spot)
+        except (TypeError, ValueError):
+            latest_price = None
+
+    change = None
+    p_change = None
+    if prev_close and prev_close > 0 and latest_price and latest_price > 0:
+        change = round(latest_price - prev_close, 2)
+        p_change = round((change / prev_close) * 100.0, 2)
+
+    resp_dict["prev_close"] = round(prev_close, 2) if prev_close else None
+    resp_dict["change"] = change
+    resp_dict["pChange"] = p_change
+    return resp_dict
+
 # ─────────────────────────────────────────────
 # View 1: Chart Page (HTML render)
 # ─────────────────────────────────────────────
@@ -2716,6 +2810,7 @@ def candle_api(request):
             "first_candle_time": "09:16:00",
             "message":        "Pre-market / Market opening. First candle available at 09:16 AM."
         }
+        _attach_prev_close_metrics(response_data, symbol, instrument_key, to_date, live_spot, IST_tz)
         return JsonResponse(sanitize_json_data(response_data))
 
     cache_key = f"upstox_chart_{symbol}_{unit}_{interval}_{from_date}_{to_date}"
@@ -2730,8 +2825,9 @@ def candle_api(request):
             cached_data["reversal_lines"] = []  # reversal=0 → खाली lines
             cached_data["master_levels"]  = {}
         cached_data["spot_price"] = live_spot
+        _attach_prev_close_metrics(cached_data, symbol, instrument_key, to_date, live_spot, IST_tz)
         print(f"⚡ FAST CHART: {symbol} ({interval}m) served from CACHE 🚀")
-        return JsonResponse(cached_data)
+        return JsonResponse(sanitize_json_data(cached_data))
 
     print(f"🔴 MISS: {symbol} ({interval}m) Fetching from UPSTOX 🌐")
 
@@ -2767,9 +2863,10 @@ def candle_api(request):
     }
 
     # 🟢 BACKEND FIX: JSON में भेजने से पहले Infinity को साफ़ करें
+    _attach_prev_close_metrics(response_data, symbol, instrument_key, to_date, live_spot, IST_tz)
     response_data = sanitize_json_data(response_data)
 
-    candles_only = {k: v for k, v in response_data.items() if k not in ("reversal_lines", "master_levels")}
+    candles_only = {k: v for k, v in response_data.items() if k not in ("reversal_lines", "master_levels", "change", "pChange")}
 
     # ✅ FIX: Empty candles को cache मत करो
     if len(candles) == 0:

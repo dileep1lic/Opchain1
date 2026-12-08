@@ -1,9 +1,11 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="hi">
 <head>
+  <link rel="icon" type="image/x-icon" href="{% static 'favicon.ico' %}">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>⚡ {{ symbol }} Synced 3-Way Chart (Spot · CE · PE)</title>
+  <title> {{ symbol }} Synced 3-Way Chart (Spot · CE · PE)</title>
   
   <!-- Google Fonts for High-DPI Crisp Rendering -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -836,6 +838,7 @@ let isWeeklyRangeVisible = true;
 
 // Charts & Series Handles
 let spotChart = null, spotSeries = null, spotCurrentBar = null;
+let spotPrevClose = null;
 let ceChart   = null, ceSeries   = null, ceCurrentBar   = null;
 let peChart   = null, peSeries   = null, peCurrentBar   = null;
 
@@ -1002,15 +1005,42 @@ const LAZY_LOAD_THRESHOLD = 15;
 const LAZY_ERROR_COOLDOWN_MS = 4000;
 
 const chartStore = {
-  spot: { candles: [], isLoadingOlder: false, hasMoreOlder: true, seq: 0, lastErrorAt: 0, isRestoring: false },
-  ce:   { candles: [], isLoadingOlder: false, hasMoreOlder: true, seq: 0, lastErrorAt: 0, isRestoring: false },
-  pe:   { candles: [], isLoadingOlder: false, hasMoreOlder: true, seq: 0, lastErrorAt: 0, isRestoring: false },
+  spot: { candles: [], isLoadingOlder: false, hasMoreOlder: true, seq: 0, lastErrorAt: 0, isRestoring: false, prevRangeFrom: null, lastUserScrollAt: 0, isPointerDown: false },
+  ce:   { candles: [], isLoadingOlder: false, hasMoreOlder: true, seq: 0, lastErrorAt: 0, isRestoring: false, prevRangeFrom: null, lastUserScrollAt: 0, isPointerDown: false },
+  pe:   { candles: [], isLoadingOlder: false, hasMoreOlder: true, seq: 0, lastErrorAt: 0, isRestoring: false, prevRangeFrom: null, lastUserScrollAt: 0, isPointerDown: false },
 };
 
 function getChartMeta(key) {
-  if (key === 'spot') return { key, chart: spotChart, series: spotSeries, state: chartStore.spot, olderPillId: 'spot-older-loading' };
-  if (key === 'ce')   return { key, chart: ceChart,   series: ceSeries,   state: chartStore.ce,   olderPillId: 'ce-older-loading' };
-  return                     { key, chart: peChart,   series: peSeries,   state: chartStore.pe,   olderPillId: 'pe-older-loading' };
+  if (key === 'spot') return { key, chart: spotChart, series: spotSeries, state: chartStore.spot, olderPillId: 'spot-older-loading', wrapId: 'spot-chart-wrap' };
+  if (key === 'ce')   return { key, chart: ceChart,   series: ceSeries,   state: chartStore.ce,   olderPillId: 'ce-older-loading',   wrapId: 'ce-chart-wrap' };
+  return                     { key, chart: peChart,   series: peSeries,   state: chartStore.pe,   olderPillId: 'pe-older-loading',   wrapId: 'pe-chart-wrap' };
+}
+
+function bindSyncedLazyScroll(key, wrapId) {
+  const el = document.getElementById(wrapId);
+  const st = chartStore[key];
+  if (!el || !st || el._lazyScrollBound) return;
+  el._lazyScrollBound = true;
+  const mark = () => { st.lastUserScrollAt = Date.now(); };
+  el.addEventListener('wheel', mark, { passive: true });
+  el.addEventListener('touchstart', mark, { passive: true });
+  el.addEventListener('touchmove', mark, { passive: true });
+  el.addEventListener('pointerdown', () => {
+    st.isPointerDown = true;
+    mark();
+  }, { passive: true });
+  el.addEventListener('pointermove', () => {
+    if (st.isPointerDown) mark();
+  }, { passive: true });
+  window.addEventListener('pointerup', () => {
+    if (st.isPointerDown) {
+      st.isPointerDown = false;
+      mark();
+    }
+  }, { passive: true });
+  window.addEventListener('pointercancel', () => {
+    st.isPointerDown = false;
+  }, { passive: true });
 }
 
 function showOlderLoading(key, show) {
@@ -1098,9 +1128,14 @@ function setupTimeScaleSync() {
   keys.forEach(srcKey => {
     const srcMeta = getChartMeta(srcKey);
     if (!srcMeta.chart) return;
+    bindSyncedLazyScroll(srcKey, srcMeta.wrapId);
 
     srcMeta.chart.timeScale().subscribeVisibleLogicalRangeChange(range => {
       if (!range) return;
+      const prevFrom = srcMeta.state.prevRangeFrom;
+      srcMeta.state.prevRangeFrom = range.from;
+      const userActive = srcMeta.state.isPointerDown || (Date.now() - srcMeta.state.lastUserScrollAt < 2000);
+      const movedLeft = (prevFrom !== null) && (range.from < prevFrom - 0.005);
 
       // 1. Sync visible range across peer charts first so their own ranges reflect the new position
       if (isTimeSyncActive && !isSyncingRange && !srcMeta.state.isRestoring) {
@@ -1119,8 +1154,8 @@ function setupTimeScaleSync() {
         }
       }
 
-      // 2. Trigger backward lazy loading when any visible chart reaches near left edge
-      if (!isInitialLoadPending && !srcMeta.state.isRestoring && range.from <= LAZY_LOAD_THRESHOLD) {
+      // 2. Trigger backward lazy loading only on actual user backward scroll near the left edge
+      if (!isInitialLoadPending && !srcMeta.state.isRestoring && userActive && movedLeft && range.from <= LAZY_LOAD_THRESHOLD) {
         maybeLoadOlderForChart(srcKey);
         if (isTimeSyncActive) {
           keys.forEach(k => {
@@ -1244,8 +1279,10 @@ function prependCandlesWithoutJump(key, olderCandles, expectedSeq) {
     st.candles = merged;
 
     if (curRange) {
+      const restoredFrom = curRange.from + shift;
+      st.prevRangeFrom = restoredFrom;
       meta.chart.timeScale().setVisibleLogicalRange({
-        from: curRange.from + shift,
+        from: restoredFrom,
         to: curRange.to + shift,
       });
     }
@@ -1253,12 +1290,6 @@ function prependCandlesWithoutJump(key, olderCandles, expectedSeq) {
     setTimeout(() => {
       st.isRestoring = false;
       isSyncingRange = false;
-      if (expectedSeq === st.seq && st.hasMoreOlder) {
-        const postRange = meta.chart.timeScale().getVisibleLogicalRange();
-        if (postRange && postRange.from <= 5) {
-          maybeLoadOlderForChart(key);
-        }
-      }
     }, 40);
   }
 
@@ -1346,6 +1377,7 @@ async function loadAllChartsData() {
   chartStore.spot.hasMoreOlder = true;
   chartStore.spot.isLoadingOlder = false;
   chartStore.spot.lastErrorAt = 0;
+  chartStore.spot.prevRangeFrom = null;
   showOlderLoading('spot', false);
 
   showLoading('spot', true);
@@ -1359,6 +1391,9 @@ async function loadAllChartsData() {
     const spotData = await spotRes.json().catch(() => ({}));
     if (spotRes.ok && spotData && !spotData.error) {
       if (curSeq === loadSequence && spotData) {
+        if (spotData.prev_close && parseFloat(spotData.prev_close) > 0) {
+          spotPrevClose = parseFloat(spotData.prev_close);
+        }
         if (spotData.candles && spotData.candles.length > 0) {
           const candles = parseCandles(spotData.candles);
           chartStore.spot.candles = candles;
@@ -1380,7 +1415,7 @@ async function loadAllChartsData() {
           const el = document.getElementById('spot-legend');
           const msg = spotData.market_opening ? '⚡ बाज़ार खुला (09:15 AM लाइव टिक चालू)' : '⏱ Pre-Market (09:15 AM पर लाइव शुरू)';
           if (el) el.innerHTML = `<span style="font-weight:700;">SPOT</span> <span class="lg-o">${msg}</span>`;
-          if (spotData.spot_price) updateSpotPriceBadge(spotData.spot_price, 0, 0);
+          if (spotData.spot_price) updateSpotPriceBadge(spotData.spot_price, spotData.change, spotData.pChange);
         }
       }
     } else {
@@ -1444,6 +1479,7 @@ async function loadOptionData(optType, targetStrike, options = {}) {
   st.hasMoreOlder = true;
   st.isLoadingOlder = false;
   st.lastErrorAt = 0;
+  st.prevRangeFrom = null;
   showOlderLoading(key, false);
 
   const srcId = isCe ? 'ce-src' : 'pe-src';
@@ -1505,16 +1541,28 @@ async function loadOptionData(optType, targetStrike, options = {}) {
 }
 
 function updateSpotPriceBadge(price, change, pChange) {
-  if (!price || isNaN(price)) return;
+  const numPrice = parseFloat(price);
+  if (!numPrice || isNaN(numPrice)) return;
   const badge = document.getElementById('spot-price-badge');
   const chgBadge = document.getElementById('spot-change-badge');
 
-  badge.textContent = price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  badge.textContent = numPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-  if (change !== undefined && pChange !== undefined && pChange !== 0) {
-    const isUp = change >= 0;
+  let chgVal = (change !== undefined && change !== null && !isNaN(change)) ? Number(change) : null;
+  let pctVal = (pChange !== undefined && pChange !== null && !isNaN(pChange)) ? Number(pChange) : null;
+
+  if ((chgVal === null || pctVal === null) && spotPrevClose && spotPrevClose > 0) {
+    chgVal = numPrice - spotPrevClose;
+    pctVal = (chgVal / spotPrevClose) * 100;
+  }
+
+  if (chgBadge && chgVal !== null && pctVal !== null) {
+    const isUp = chgVal >= 0;
     chgBadge.style.color = isUp ? 'var(--green)' : 'var(--red)';
-    chgBadge.textContent = `${isUp ? '+' : ''}${(+change).toFixed(2)} (${isUp ? '+' : ''}${(+pChange).toFixed(2)}%)`;
+    chgBadge.textContent = `${isUp ? '+' : ''}${chgVal.toFixed(2)} (${isUp ? '+' : ''}${pctVal.toFixed(2)}%)`;
+    if (spotPrevClose && spotPrevClose > 0) {
+      chgBadge.title = `Prev Close: ${spotPrevClose.toFixed(2)}`;
+    }
   }
 }
 
@@ -1861,10 +1909,13 @@ function connectSpotWebSocket() {
       try {
         const data = JSON.parse(e.data);
         if (data.symbol === symbol) {
+          if (data.close_price && parseFloat(data.close_price) > 0) {
+            spotPrevClose = parseFloat(data.close_price);
+          }
           if (data.spot_price) {
             const spotPrice = parseFloat(data.spot_price);
             updateLiveCandleBar('spot', spotPrice);
-            updateSpotPriceBadge(spotPrice, 0, 0);
+            updateSpotPriceBadge(spotPrice);
           }
           if (data.message === 'SR_UPDATE') {
             loadSpotOverlays();
